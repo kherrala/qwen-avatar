@@ -1,0 +1,1906 @@
+import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo17";
+import { SpeechEngine } from "./speech_engine.js?v=neural1";
+import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural1";
+import { StrataClient } from "./strata_client.js?v=sync2";
+import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
+
+const appEl = document.getElementById("app");
+const canvas = document.getElementById("avatar-canvas");
+const loadingOverlay = document.getElementById("loading-overlay");
+const loadingText = document.getElementById("loading-text");
+const strataDot = document.getElementById("strata-dot");
+const statusLabel = document.getElementById("status-label");
+
+const btnLangFi = document.getElementById("btn-lang-fi");
+const btnLangEn = document.getElementById("btn-lang-en");
+const btnPresetFem = document.getElementById("btn-preset-fem");
+const btnPresetMasc = document.getElementById("btn-preset-masc");
+const btnToggleTranscript = document.getElementById("btn-toggle-transcript");
+const btnToggleSettings = document.getElementById("btn-toggle-settings");
+const btnCloseSettings = document.getElementById("btn-close-settings");
+const btnClearChat = document.getElementById("btn-clear-chat");
+const transcriptPanel = document.getElementById("transcript-panel");
+const settingsDrawer = document.getElementById("settings-drawer");
+
+const chatMessages = document.getElementById("chat-messages");
+const interimBar = document.getElementById("interim-bar");
+const interimText = document.getElementById("interim-text");
+
+const inputStrataUrl = document.getElementById("input-strata-url");
+const inputApiKey = document.getElementById("input-api-key");
+const btnConnectStrata = document.getElementById("btn-connect-strata");
+const selectModel = document.getElementById("select-model");
+const selectReasoning = document.getElementById("select-reasoning");
+const chkUseProxy = document.getElementById("chk-use-proxy");
+const inputSystemPrompt = document.getElementById("input-system-prompt");
+
+const selectVoice = document.getElementById("select-voice");
+const sliderRate = document.getElementById("slider-rate");
+const sliderPitch = document.getElementById("slider-pitch");
+const valRate = document.getElementById("val-rate");
+const valPitch = document.getElementById("val-pitch");
+const selectLang = document.getElementById("select-lang");
+const chkContinuous = document.getElementById("chk-continuous");
+const selectHairStyle = document.getElementById("select-hair-style");
+const selectHairColor = document.getElementById("select-hair-color");
+const selectBeardStyle = document.getElementById("select-beard-style");
+const selectSkinTone = document.getElementById("select-skin-tone");
+const selectMakeupPreset = document.getElementById("select-makeup-preset");
+const selectLipShade = document.getElementById("select-lip-shade");
+const sliderMkLip = document.getElementById("slider-mk-lip");
+const sliderMkBlush = document.getElementById("slider-mk-blush");
+const sliderMkShadow = document.getElementById("slider-mk-shadow");
+const sliderMkLiner = document.getElementById("slider-mk-liner");
+const sliderMkMascara = document.getElementById("slider-mk-mascara");
+const sliderMkLashLen = document.getElementById("slider-mk-lashlen");
+const valMkLip = document.getElementById("val-mk-lip");
+const valMkBlush = document.getElementById("val-mk-blush");
+const valMkShadow = document.getElementById("val-mk-shadow");
+const valMkLiner = document.getElementById("val-mk-liner");
+const valMkMascara = document.getElementById("val-mk-mascara");
+const valMkLashLen = document.getElementById("val-mk-lashlen");
+const appearanceSliders = document.getElementById("appearance-sliders");
+const btnResetMorphs = document.getElementById("btn-reset-morphs");
+
+const btnMic = document.getElementById("btn-mic");
+const inputText = document.getElementById("input-text");
+const btnSend = document.getElementById("btn-send");
+const btnInterrupt = document.getElementById("btn-interrupt");
+
+const avatar = new AvatarController(canvas);
+const strata = new StrataClient();
+const conversation = [];
+let activePreset = "feminine";
+// Synchronized chat-bubble reveal state so transcript text appears in lockstep with spoken TTS audio!
+let activeReplySync = null;
+
+function setAppState(state, labelText) {
+  appEl.dataset.state = state;
+  avatar.setState(state);
+  if (labelText) statusLabel.textContent = labelText;
+  btnInterrupt.classList.toggle("hidden", state !== "speaking" && state !== "thinking");
+}
+
+function appendMessage(role, text) {
+  const wrap = document.createElement("div");
+  wrap.className = `msg ${role}`;
+  const bubble = document.createElement("div");
+  bubble.className = "msg-bubble";
+  bubble.textContent = text;
+  wrap.appendChild(bubble);
+  chatMessages.appendChild(wrap);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  return bubble;
+}
+
+// ---------------------------------------------------------------------------
+// Speech Engine (Browser Speech Recognition + TTS + Lip-Sync)
+// ---------------------------------------------------------------------------
+const speech = new SpeechEngine({
+  onInterim: (text) => {
+    if (text) {
+      interimBar.classList.remove("hidden");
+      interimText.textContent = text;
+    } else {
+      interimBar.classList.add("hidden");
+    }
+  },
+  onFinal: (text) => {
+    sendUserMessage(text);
+  },
+  onListenChange: (listening) => {
+    btnMic.classList.toggle("active", listening);
+    if (listening && appEl.dataset.state !== "speaking" && appEl.dataset.state !== "thinking") {
+      setAppState("listening", "Listening · Speak naturally");
+    } else if (!listening && appEl.dataset.state === "listening") {
+      setAppState("idle", "Idle · Ready to chat");
+    }
+  },
+  onSpeakStart: (sentence, rate) => {
+    setAppState("speaking", "Speaking...");
+    avatar.inferMoodFromText(sentence);
+    avatar.isSpeaking = true;
+    // Reveal the spoken chunk in the chat bubble right as the avatar begins saying it aloud!
+    if (activeReplySync && activeReplySync.bubble) {
+      activeReplySync.spokenStarted = true;
+      activeReplySync.revealedText = activeReplySync.revealedText
+        ? `${activeReplySync.revealedText} ${sentence}`
+        : sentence;
+      activeReplySync.bubble.textContent = activeReplySync.revealedText;
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+  },
+  onSpeakWord: (word, fallbackSentence, durOrRate) => {
+    if (word) {
+      avatar.speakWord(word, durOrRate);
+    } else if (fallbackSentence) {
+      avatar.speakSentenceFallback(fallbackSentence, durOrRate);
+    }
+  },
+  onAudioFrame: (frame) => {
+    avatar.setAudioLipSync(frame);
+  },
+  onSpeakEnd: () => {
+    avatar.stopSpeaking();
+    avatar.setMood("neutral");
+    // Ensure final clean text is displayed once speech finishes or is interrupted
+    if (activeReplySync && activeReplySync.done && activeReplySync.bubble && activeReplySync.finalText) {
+      activeReplySync.bubble.textContent = activeReplySync.finalText;
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      activeReplySync = null;
+    }
+    if (appEl.dataset.state === "speaking") {
+      setAppState("idle", speech.wantListening ? "Listening..." : "Idle · Ready to chat");
+    }
+  },
+  onError: (msg) => {
+    statusLabel.textContent = msg;
+  },
+});
+
+function populateVoices() {
+  const voices = speech.getVoices();
+  if (!voices.length) return;
+  const prev = selectVoice.value;
+  selectVoice.innerHTML = "";
+  for (const v of voices) {
+    const opt = document.createElement("option");
+    opt.value = v.voiceURI;
+    opt.textContent = `${v.name} (${v.lang})`;
+    selectVoice.appendChild(opt);
+  }
+  if (prev && voices.some((v) => v.voiceURI === prev)) {
+    selectVoice.value = prev;
+  } else {
+    const best = speech.pickBestVoice(activePreset === "feminine");
+    if (best) {
+      selectVoice.value = best.voiceURI;
+      speech.voiceURI = best.voiceURI;
+    }
+  }
+}
+
+if (window.speechSynthesis) {
+  window.speechSynthesis.onvoiceschanged = populateVoices;
+  populateVoices();
+}
+
+// ---------------------------------------------------------------------------
+// Load Avatar GLB Preset
+// ---------------------------------------------------------------------------
+async function loadPreset(preset) {
+  activePreset = preset;
+  speech.gender = preset;
+  btnPresetFem.classList.toggle("active", preset === "feminine");
+  btnPresetMasc.classList.toggle("active", preset === "masculine");
+
+  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=9" : "/assets/avatar_default.glb?v=9";
+  // Set clean default hair, color, beard & makeup for the chosen preset (all live-switchable afterwards!)
+  const defHair   = preset === "masculine" ? "short" : "long";
+  const defColor  = preset === "masculine" ? "dark_brown" : "chestnut";
+  const defBeard  = preset === "masculine" ? "stubble" : "none";
+  const defMakeup = preset === "masculine" ? "none" : "soft_glow";
+  avatar.activeHairStyle = defHair;
+  avatar.activeHairColor = defColor;
+  avatar.activeBeardStyle = defBeard;
+  const mkState = avatar.setMakeupPreset(defMakeup);
+  if (selectHairStyle) selectHairStyle.value = defHair;
+  if (selectHairColor) selectHairColor.value = defColor;
+  if (selectBeardStyle) selectBeardStyle.value = defBeard;
+  if (selectMakeupPreset) selectMakeupPreset.value = defMakeup;
+  syncActiveGroup("[data-hair-style]", "hairStyle", defHair);
+  syncActiveGroup("[data-hair-color]", "hairColor", defColor);
+  syncActiveGroup("[data-beard-style]", "beardStyle", defBeard);
+  syncActiveGroup("[data-makeup-preset]", "makeupPreset", defMakeup);
+  syncMakeupUI(mkState);
+  syncAllStudioUI();
+
+  loadingOverlay.classList.remove("hidden");
+  loadingText.textContent = `Loading ${preset} 3D avatar...`;
+
+  try {
+    const info = await avatar.loadModel(url, (ev) => {
+      if (ev.total > 0) {
+        const pct = Math.round((ev.loaded / ev.total) * 100);
+        loadingText.textContent = `Loading 3D avatar (${pct}%)...`;
+      }
+    });
+    // Sync studio sliders cleanly with the loaded preset's native morphs (avatar_masculine.glb has full cohesive masculine sculpt built in!)
+    if (preset === "masculine") {
+      syncAllStudioUI(false);
+    }
+    console.log("Avatar loaded:", info);
+    // Match TTS voice & pitch gently to preset
+    const best = speech.pickBestVoice(preset === "feminine");
+    if (best) {
+      selectVoice.value = best.voiceURI;
+      speech.voiceURI = best.voiceURI;
+    }
+    const targetPitch = preset === "feminine" ? 1.06 : 0.90;
+    sliderPitch.value = String(targetPitch);
+    valPitch.textContent = targetPitch.toFixed(2);
+    speech.pitch = targetPitch;
+  } catch (err) {
+    loadingText.textContent = `Failed to load avatar: ${err.message}`;
+    return;
+  } finally {
+    loadingOverlay.classList.add("hidden");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Strata Connection & Streaming Conversation
+// ---------------------------------------------------------------------------
+async function connectStrata() {
+  strata.baseUrl = inputStrataUrl.value.trim() || "http://192.168.1.36:47832";
+  strata.apiKey = inputApiKey ? inputApiKey.value.trim() : "";
+  strata.useProxy = chkUseProxy.checked;
+  strataDot.className = "status-dot";
+  statusLabel.textContent = `Connecting to ${strata.baseUrl}...`;
+
+  try {
+    const models = await strata.fetchModels();
+    strataDot.className = "status-dot online";
+    if (models.length) {
+      selectModel.innerHTML = "";
+      for (const id of models) {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = id;
+        selectModel.appendChild(opt);
+      }
+      strata.model = models[0];
+      statusLabel.textContent = `Connected · ${strata.model}`;
+    } else {
+      statusLabel.textContent = `Connected to Strata (${strata.model})`;
+    }
+  } catch (err) {
+    strataDot.className = "status-dot offline";
+    statusLabel.textContent = `Strata offline (${err.message}) · Demo animations active`;
+  }
+}
+
+async function sendUserMessage(text) {
+  const clean = (text || "").trim();
+  if (!clean) return;
+
+  speech.cancelSpeech();
+  strata.abort();
+
+  appendMessage("user", clean);
+  conversation.push({ role: "user", content: clean });
+  if (conversation.length > 20) conversation.splice(0, conversation.length - 20);
+
+  setAppState("thinking", `Thinking (${strata.model})...`);
+  const assistantBubble = appendMessage("assistant", "...");
+  const replySync = {
+    bubble: assistantBubble,
+    spokenStarted: false,
+    revealedText: "",
+    finalText: "",
+    done: false,
+  };
+  activeReplySync = replySync;
+
+  const messages = [
+    { role: "system", content: inputSystemPrompt.value.trim() },
+    ...conversation,
+  ];
+
+  strata.baseUrl = inputStrataUrl.value.trim();
+  strata.apiKey = inputApiKey ? inputApiKey.value.trim() : "";
+  strata.useProxy = chkUseProxy.checked;
+  strata.model = selectModel.value || strata.model;
+  strata.reasoningEffort = selectReasoning ? selectReasoning.value : "none";
+
+  try {
+    const reply = await strata.streamChat(messages, {
+      onToken: (partial) => {
+        // Keep chat synced with spoken voice: don't dump text 3s ahead of TTS audio!
+        // If TTS is unavailable, stream directly as fallback.
+        const ttsAvailable = speech.useLocalAudioTts || Boolean(window.speechSynthesis);
+        if (!ttsAvailable) {
+          assistantBubble.textContent = partial || "...";
+          chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+      },
+      onSentence: (sentence) => {
+        speech.enqueueSpeech(sentence);
+      },
+      onDone: (finalText) => {
+        replySync.done = true;
+        replySync.finalText = finalText || "(empty reply)";
+        if (finalText) {
+          conversation.push({ role: "assistant", content: finalText });
+        }
+        // Only reveal full finalText immediately if no TTS is actively speaking/queued
+        if (!speech.isSpeaking && !speech.ttsQueue.length) {
+          assistantBubble.textContent = replySync.finalText;
+          chatMessages.scrollTop = chatMessages.scrollHeight;
+          if (activeReplySync === replySync) activeReplySync = null;
+          setAppState("idle", "Idle · Ready to chat");
+        }
+      },
+    });
+    strataDot.className = "status-dot online";
+    return reply;
+  } catch (err) {
+    if (activeReplySync === replySync) activeReplySync = null;
+    if (err.name === "AbortError") return;
+    strataDot.className = "status-dot offline";
+    const errMsg = `Could not reach Strata at ${strata.baseUrl}: ${err.message}`;
+    assistantBubble.textContent = errMsg;
+    setAppState("idle", "Strata unreachable · Check host/port");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Build Live 3D Facial Appearance Morph Sliders
+// ---------------------------------------------------------------------------
+function buildAppearanceSliders() {
+  appearanceSliders.innerHTML = "";
+  for (const item of APPEARANCE_MORPHS) {
+    const row = document.createElement("div");
+    row.className = "slider-item";
+    row.innerHTML = `
+      <div class="slider-item-top">
+        <span>${item.label}</span>
+        <strong id="val-${item.key}">0.00</strong>
+      </div>
+      <input type="range" min="0" max="1" step="0.02" value="0" data-morph="${item.key}" />
+    `;
+    const slider = row.querySelector("input");
+    const valEl = row.querySelector("strong");
+    slider.addEventListener("input", () => {
+      const v = parseFloat(slider.value);
+      valEl.textContent = v.toFixed(2);
+      avatar.setAppearanceMorph(item.key, v);
+    });
+    appearanceSliders.appendChild(row);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Wire UI Events
+// ---------------------------------------------------------------------------
+const DEFAULT_PROMPTS = {
+  fi: "Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja, joka toimii paikallisesti Stratalla. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).",
+  en: "You are a warm, witty, lifelike 3D voice assistant running locally on Strata. Keep replies concise and natural for spoken conversation (1 to 3 sentences, no markdown formatting or bullet lists).",
+};
+
+function applyLanguage(langCode) {
+  const isFi = langCode.toLowerCase().startsWith("fi");
+  speech.setLanguage(langCode);
+  selectLang.value = langCode;
+
+  if (btnLangFi) btnLangFi.classList.toggle("active", isFi);
+  if (btnLangEn) btnLangEn.classList.toggle("active", !isFi);
+
+  // Switch system prompt automatically if it's still one of our built-in defaults
+  const curPrompt = inputSystemPrompt.value.trim();
+  if (!curPrompt || curPrompt === DEFAULT_PROMPTS.fi || curPrompt === DEFAULT_PROMPTS.en) {
+    inputSystemPrompt.value = isFi ? DEFAULT_PROMPTS.fi : DEFAULT_PROMPTS.en;
+  }
+  inputText.placeholder = isFi
+    ? "Puhu tai kirjoita viesti Stratalle..."
+    : "Speak or type a message to Strata...";
+
+  // Select Satu automatically for Finnish, or best English voice for English!
+  const best = speech.pickBestVoice(activePreset === "feminine");
+  if (best) {
+    selectVoice.value = best.voiceURI;
+    speech.voiceURI = best.voiceURI;
+  }
+}
+
+if (btnLangFi) btnLangFi.addEventListener("click", () => applyLanguage("fi-FI"));
+if (btnLangEn) btnLangEn.addEventListener("click", () => applyLanguage("en-US"));
+
+btnPresetFem.addEventListener("click", () => loadPreset("feminine"));
+btnPresetMasc.addEventListener("click", () => loadPreset("masculine"));
+
+const leftSidebar = document.getElementById("left-sidebar");
+const rightSidebar = document.getElementById("right-sidebar");
+const btnCollapseLeft = document.getElementById("btn-collapse-left");
+const btnCollapseRight = document.getElementById("btn-collapse-right");
+const btnOpenRight = document.getElementById("btn-open-right");
+const btnOpenStudioMini = document.getElementById("btn-open-studio-mini");
+const btnRandomizeMini = document.getElementById("btn-randomize-mini");
+
+function setLeftCollapsed(collapsed) {
+  appEl.classList.toggle("left-collapsed", collapsed);
+  if (leftSidebar) leftSidebar.classList.toggle("collapsed", collapsed);
+}
+function setRightCollapsed(collapsed) {
+  appEl.classList.toggle("right-collapsed", collapsed);
+  if (rightSidebar) rightSidebar.classList.toggle("collapsed", collapsed);
+}
+
+// Start with sidebars open on widescreen desktop, compact/collapsed on narrow mobile viewports
+if (window.innerWidth <= 920) {
+  setLeftCollapsed(true);
+  setRightCollapsed(true);
+}
+
+if (btnToggleTranscript) {
+  btnToggleTranscript.addEventListener("click", () => {
+    setLeftCollapsed(!appEl.classList.contains("left-collapsed"));
+  });
+}
+if (btnCollapseLeft) btnCollapseLeft.addEventListener("click", () => setLeftCollapsed(true));
+if (btnCollapseRight) btnCollapseRight.addEventListener("click", () => setRightCollapsed(true));
+if (btnOpenRight) btnOpenRight.addEventListener("click", () => setRightCollapsed(false));
+
+const toggleSettingsDrawer = () => {
+  const willOpen = settingsDrawer.classList.contains("closed");
+  settingsDrawer.classList.toggle("closed", !willOpen);
+  if (willOpen && window.innerWidth <= 920) {
+    setLeftCollapsed(true);
+    setRightCollapsed(true);
+  }
+};
+if (btnToggleSettings) btnToggleSettings.addEventListener("click", toggleSettingsDrawer);
+if (btnOpenStudioMini) btnOpenStudioMini.addEventListener("click", toggleSettingsDrawer);
+if (btnCloseSettings) btnCloseSettings.addEventListener("click", () => settingsDrawer.classList.add("closed"));
+btnClearChat.addEventListener("click", () => {
+  conversation.length = 0;
+  chatMessages.innerHTML = "";
+});
+
+btnConnectStrata.addEventListener("click", connectStrata);
+selectModel.addEventListener("change", () => { strata.model = selectModel.value; });
+if (selectReasoning) {
+  selectReasoning.addEventListener("change", () => { strata.reasoningEffort = selectReasoning.value; });
+}
+chkUseProxy.addEventListener("change", () => { strata.useProxy = chkUseProxy.checked; });
+
+selectVoice.addEventListener("change", () => { speech.voiceURI = selectVoice.value; });
+sliderRate.addEventListener("input", () => {
+  speech.rate = parseFloat(sliderRate.value);
+  valRate.textContent = speech.rate.toFixed(2);
+});
+sliderPitch.addEventListener("input", () => {
+  speech.pitch = parseFloat(sliderPitch.value);
+  valPitch.textContent = speech.pitch.toFixed(2);
+});
+selectLang.addEventListener("change", () => {
+  applyLanguage(selectLang.value);
+});
+chkContinuous.addEventListener("change", () => { speech.continuous = chkContinuous.checked; });
+const chkLocalAudioTts = document.getElementById("chk-local-audio-tts");
+if (chkLocalAudioTts) {
+  chkLocalAudioTts.addEventListener("change", () => {
+    speech.useLocalAudioTts = chkLocalAudioTts.checked;
+  });
+}
+
+// Supertonic 3 in-browser neural TTS: the model loads in a worker; system voices cover until it is ready
+const chkNeuralTts = document.getElementById("chk-neural-tts");
+const selectNeuralVoice = document.getElementById("select-neural-voice");
+const valNeuralStatus = document.getElementById("val-neural-status");
+speech.neuralTts = new SupertonicTTS({
+  onStatus: (state, detail) => {
+    if (!valNeuralStatus) return;
+    valNeuralStatus.textContent = state === "ready" ? `Ready · ${detail}` : state === "error" ? "Unavailable" : detail;
+    valNeuralStatus.title = state === "error" ? detail : "";
+  },
+});
+function applyNeuralTts() {
+  speech.useNeuralTts = Boolean(chkNeuralTts && chkNeuralTts.checked);
+  if (speech.useNeuralTts) speech.neuralTts.load();
+}
+if (selectNeuralVoice) {
+  for (const v of SUPERTONIC_VOICES) {
+    const opt = document.createElement("option");
+    opt.value = v;
+    opt.textContent = `${v.startsWith("F") ? "Feminine" : "Masculine"} ${v.slice(1)}`;
+    selectNeuralVoice.appendChild(opt);
+  }
+  selectNeuralVoice.addEventListener("change", () => { speech.neuralVoice = selectNeuralVoice.value; });
+}
+if (chkNeuralTts) chkNeuralTts.addEventListener("change", applyNeuralTts);
+applyNeuralTts();
+
+function syncActiveGroup(selector, dataKey, value) {
+  document.querySelectorAll(selector).forEach((el) => {
+    el.classList.toggle("active", el.dataset[dataKey] === value);
+  });
+}
+
+function syncMakeupUI(mk) {
+  if (!mk) return;
+  if (selectLipShade) selectLipShade.value = mk.lipShade || "soft_rose";
+  syncActiveGroup("[data-lip-shade]", "lipShade", mk.lipShade || "soft_rose");
+  syncActiveGroup("[data-blush-shade]", "blushShade", mk.blushShade || "soft_peach");
+  syncActiveGroup("[data-shadow-shade]", "shadowShade", mk.shadowShade || "warm_bronze");
+  syncActiveGroup("[data-mascara-shade]", "mascaraShade", mk.mascaraShade || "jet_black");
+  if (sliderMkLip) { sliderMkLip.value = String(mk.lipAmount); valMkLip.textContent = mk.lipAmount.toFixed(2); }
+  if (sliderMkBlush) { sliderMkBlush.value = String(mk.blushAmount); valMkBlush.textContent = mk.blushAmount.toFixed(2); }
+  if (sliderMkShadow) { sliderMkShadow.value = String(mk.shadowAmount); valMkShadow.textContent = mk.shadowAmount.toFixed(2); }
+  if (sliderMkLiner) { sliderMkLiner.value = String(mk.linerAmount); valMkLiner.textContent = mk.linerAmount.toFixed(2); }
+  if (sliderMkMascara) { const m = mk.mascaraAmount ?? 0; sliderMkMascara.value = String(m); valMkMascara.textContent = m.toFixed(2); }
+  if (sliderMkLashLen) { const l = mk.lashLength ?? 0; sliderMkLashLen.value = String(l); valMkLashLen.textContent = l.toFixed(2); }
+}
+
+// Tabbed Settings Drawer Switching + Smart Camera Framing!
+document.querySelectorAll(".drawer-tabs .tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const target = btn.dataset.tab;
+    document.querySelectorAll(".drawer-tabs .tab-btn").forEach((b) => {
+      const on = b.dataset.tab === target;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    document.querySelectorAll(".tab-panel").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.panel === target);
+    });
+    // Smooth AAA Character Creator camera zoom when inspecting Makeup, Details, or Face!
+    if (target === "makeup" || target === "details") {
+      avatar.setCameraFocus("face");
+    } else if (target === "face") {
+      avatar.setCameraFocus("face");
+    } else {
+      avatar.setCameraFocus("bust");
+    }
+  });
+});
+
+// --- Smooth Slider Tweening & Full Studio UI Sync ---
+let sliderAnimRaf = null;
+function applySlidersSmooth(targets, animate = false) {
+  if (sliderAnimRaf) {
+    cancelAnimationFrame(sliderAnimRaf);
+    sliderAnimRaf = null;
+  }
+  if (!animate) {
+    for (const { el, lbl, to } of targets) {
+      if (el) el.value = String(to);
+      if (lbl) lbl.textContent = Number(to).toFixed(2);
+    }
+    return;
+  }
+  const items = targets
+    .filter((t) => t.el)
+    .map((t) => ({ ...t, from: parseFloat(t.el.value) || 0 }));
+  const t0 = performance.now();
+  const dur = 540;
+  const tick = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    const ease = 1 - Math.pow(1 - p, 3);
+    for (const it of items) {
+      const v = it.from + (it.to - it.from) * ease;
+      it.el.value = String(v);
+      if (it.lbl) it.lbl.textContent = v.toFixed(2);
+    }
+    if (p < 1) {
+      sliderAnimRaf = requestAnimationFrame(tick);
+    } else {
+      sliderAnimRaf = null;
+    }
+  };
+  sliderAnimRaf = requestAnimationFrame(tick);
+}
+
+// --- Sync All Studio UI Controls from Avatar State (for Archetypes, Randomize, Undo & Load DNA!) ---
+function syncAllStudioUI(animateSliders = false) {
+  syncActiveGroup("[data-hair-style]", "hairStyle", avatar.activeHairStyle);
+  syncActiveGroup("[data-hair-color]", "hairColor", avatar.activeHairColor);
+  syncActiveGroup("[data-skin-tone]", "skinTone", avatar.activeSkinTone);
+  syncActiveGroup("[data-beard-style]", "beardStyle", avatar.activeBeardStyle);
+
+  // Makeup swatches/selects
+  const mk = avatar.makeup;
+  if (mk) {
+    if (selectLipShade) selectLipShade.value = mk.lipShade || "soft_rose";
+    syncActiveGroup("[data-lip-shade]", "lipShade", mk.lipShade || "soft_rose");
+    syncActiveGroup("[data-blush-shade]", "blushShade", mk.blushShade || "soft_peach");
+    syncActiveGroup("[data-shadow-shade]", "shadowShade", mk.shadowShade || "warm_bronze");
+    syncActiveGroup("[data-mascara-shade]", "mascaraShade", mk.mascaraShade || "jet_black");
+  }
+
+  // Eyes
+  syncActiveGroup("[data-eye-left]", "eyeLeft", avatar.eyeConfig.left);
+  syncActiveGroup("[data-eye-right]", "eyeRight", avatar.eyeConfig.right);
+  const chkHet = document.getElementById("chk-heterochromia");
+  const eyeRightWrap = document.getElementById("eye-right-wrap");
+  if (chkHet) chkHet.checked = !!avatar.eyeConfig.heterochromia;
+  if (eyeRightWrap) eyeRightWrap.classList.toggle("open", !!avatar.eyeConfig.heterochromia);
+
+  // Details & Cyberware chips/swatches
+  const d = avatar.details;
+  syncActiveGroup("[data-marks]", "marks", d.marks);
+  syncActiveGroup("[data-scar]", "scar", d.scar);
+  syncActiveGroup("[data-tattoo]", "tattoo", d.tattoo);
+  syncActiveGroup("[data-tattoo-color]", "tattooColor", d.tattooColor);
+  syncActiveGroup("[data-cyber]", "cyber", d.cyberware);
+  syncActiveGroup("[data-cyber-metal]", "cyberMetal", d.cyberMetal);
+  syncActiveGroup("[data-cyber-neon]", "cyberNeon", d.cyberNeon);
+
+  // Collect all Studio range sliders (smoothly tweened when animateSliders = true!)
+  const hs = avatar.hairShape || { volume: 0, length: 0, wave: 0.15 };
+  const sliderTargets = [
+    { el: document.getElementById("slider-hair-volume"), lbl: document.getElementById("val-hair-volume"), to: hs.volume },
+    { el: document.getElementById("slider-hair-length"), lbl: document.getElementById("val-hair-length"), to: hs.length },
+    { el: document.getElementById("slider-hair-wave"),   lbl: document.getElementById("val-hair-wave"),   to: hs.wave },
+    { el: sliderMkLip, lbl: valMkLip, to: mk ? mk.lipAmount : 0 },
+    { el: sliderMkBlush, lbl: valMkBlush, to: mk ? mk.blushAmount : 0 },
+    { el: sliderMkShadow, lbl: valMkShadow, to: mk ? mk.shadowAmount : 0 },
+    { el: sliderMkLiner, lbl: valMkLiner, to: mk ? mk.linerAmount : 0 },
+    { el: sliderMkMascara, lbl: valMkMascara, to: mk ? (mk.mascaraAmount ?? 0) : 0 },
+    { el: sliderMkLashLen, lbl: valMkLashLen, to: mk ? (mk.lashLength ?? 0) : 0 },
+    { el: document.getElementById("slider-cyber-eye"), lbl: document.getElementById("val-cyber-eye"), to: avatar.eyeConfig.cyberOptics },
+    { el: document.getElementById("slider-det-freckles"), lbl: document.getElementById("val-det-freckles"), to: d.freckles },
+    { el: document.getElementById("slider-det-scar-int"), lbl: document.getElementById("val-det-scar-int"), to: d.scarIntensity },
+    { el: document.getElementById("slider-det-scar-fresh"), lbl: document.getElementById("val-det-scar-fresh"), to: d.scarFreshness },
+    { el: document.getElementById("slider-det-tat-op"), lbl: document.getElementById("val-det-tat-op"), to: d.tattooOpacity },
+    { el: document.getElementById("slider-det-cy-glow"), lbl: document.getElementById("val-det-cy-glow"), to: d.cyberGlow },
+  ];
+  appearanceSliders.querySelectorAll("input[type='range']").forEach((inp) => {
+    const key = inp.dataset.morph;
+    sliderTargets.push({
+      el: inp,
+      lbl: document.getElementById(`val-${key}`),
+      to: avatar.appearanceWeights[key] || 0,
+    });
+  });
+  applySlidersSmooth(sliderTargets, animateSliders);
+}
+
+// --- Curated Cyberpunk Character Archetypes ---
+const ARCHETYPES = {
+  natural: (isMasc) => ({
+    hairStyle: isMasc ? "short" : "long",
+    hairColor: isMasc ? "dark_brown" : "chestnut",
+    beardStyle: isMasc ? "stubble" : "none",
+    skinTone: "light_warm",
+    eyes: { left: "hazel", right: "hazel", heterochromia: false, cyberOptics: 0, cyberColor: "cyan" },
+    makeup: isMasc
+      ? { lipShade: "natural_nude", lipAmount: 0, blushShade: "soft_peach", blushAmount: 0, shadowShade: "warm_bronze", shadowAmount: 0, linerAmount: 0, linerColor: 0x161110, mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0 }
+      : { lipShade: "soft_rose", lipAmount: 0.42, blushShade: "soft_peach", blushAmount: 0.36, shadowShade: "warm_bronze", shadowAmount: 0.38, linerAmount: 0.42, linerColor: 0x1d1513, mascaraShade: "jet_black", mascaraAmount: 0.48, lashLength: 0.35 },
+    details: { freckles: 0.14, marks: "none", scar: "none", scarIntensity: 0.7, scarFreshness: 0.3, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.75 },
+    morphs: {},
+  }),
+  netrunner: (isMasc) => ({
+    hairStyle: isMasc ? "slick" : "medium",
+    hairColor: "black",
+    beardStyle: isMasc ? "stubble" : "none",
+    skinTone: "fair",
+    eyes: { left: "cyber_cyan", right: "cyber_cyan", heterochromia: false, cyberOptics: 0.85, cyberColor: "cyan" },
+    makeup: isMasc
+      ? { lipShade: "natural_nude", lipAmount: 0.0, blushShade: "soft_peach", blushAmount: 0, shadowShade: "smoky_slate", shadowAmount: 0.30, linerAmount: 0.45, linerColor: 0x0b0a0c, mascaraShade: "jet_black", mascaraAmount: 0.20, lashLength: 0.0 }
+      : { lipShade: "deep_plum", lipAmount: 0.76, blushShade: "berry_flush", blushAmount: 0.32, shadowShade: "smoky_slate", shadowAmount: 0.82, linerAmount: 0.92, linerColor: 0x0b0a0c, mascaraShade: "jet_black", mascaraAmount: 0.92, lashLength: 0.88 },
+    details: { freckles: 0.0, marks: "none", scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "cyber_geo", tattooColor: "ink_black", tattooOpacity: 0.85, cyberware: "v_seams", cyberMetal: "titanium", cyberNeon: "cyan", cyberGlow: 0.88 },
+    morphs: { morph_cheekbones_high: 0.42 },
+  }),
+  corpo_glam: (isMasc) => ({
+    hairStyle: isMasc ? "slick" : "long",
+    hairColor: isMasc ? "silver" : "blonde",
+    beardStyle: isMasc ? "goatee" : "none",
+    skinTone: "tan_golden",
+    eyes: { left: "amber", right: "amber", heterochromia: false, cyberOptics: 0.45, cyberColor: "amber" },
+    makeup: isMasc
+      ? { lipShade: "natural_nude", lipAmount: 0.0, blushShade: "terracotta", blushAmount: 0, shadowShade: "warm_bronze", shadowAmount: 0, linerAmount: 0, linerColor: 0x161110, mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0 }
+      : { lipShade: "classic_red", lipAmount: 0.88, blushShade: "terracotta", blushAmount: 0.44, shadowShade: "champagne", shadowAmount: 0.56, linerAmount: 0.84, linerColor: 0x100d0e, mascaraShade: "jet_black", mascaraAmount: 0.88, lashLength: 0.82 },
+    details: { freckles: 0.0, marks: "beauty", scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "star_neck", tattooColor: "ink_gold", tattooOpacity: 0.80, cyberware: "mantis_trim", cyberMetal: "gold", cyberNeon: "amber", cyberGlow: 0.55 },
+    morphs: { morph_cheekbones_high: 0.55, morph_lips_full: isMasc ? 0 : 0.35 },
+  }),
+  nomad: (isMasc) => ({
+    hairStyle: isMasc ? "short" : "long",
+    hairColor: "auburn",
+    beardStyle: isMasc ? "full" : "none",
+    skinTone: "medium_olive",
+    eyes: { left: "green", right: "amber", heterochromia: true, cyberOptics: 0.0, cyberColor: "amber" },
+    makeup: isMasc
+      ? { lipShade: "natural_nude", lipAmount: 0, blushShade: "terracotta", blushAmount: 0, shadowShade: "warm_bronze", shadowAmount: 0, linerAmount: 0, linerColor: 0x161110, mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0 }
+      : { lipShade: "warm_coral", lipAmount: 0.45, blushShade: "terracotta", blushAmount: 0.40, shadowShade: "warm_bronze", shadowAmount: 0.52, linerAmount: 0.55, linerColor: 0x1a1310, mascaraShade: "soft_espresso", mascaraAmount: 0.58, lashLength: 0.42 },
+    details: { freckles: 0.65, marks: "moles", scar: "brow_slash", scarIntensity: 0.85, scarFreshness: 0.32, tattoo: "tribal", tattooColor: "ink_black", tattooOpacity: 0.76, cyberware: "neural_port", cyberMetal: "copper", cyberNeon: "none", cyberGlow: 0.0 },
+    morphs: { morph_jaw_strong: isMasc ? 0.55 : 0.15, morph_chin_cleft: isMasc ? 0.45 : 0.0 },
+  }),
+  cyber_elf: (isMasc) => ({
+    hairStyle: isMasc ? "slick" : "long",
+    hairColor: "silver",
+    beardStyle: "none",
+    skinTone: "fair",
+    eyes: { left: "violet", right: "cyber_cyan", heterochromia: true, cyberOptics: 0.75, cyberColor: "magenta" },
+    makeup: isMasc
+      ? { lipShade: "natural_nude", lipAmount: 0.15, blushShade: "rosy_pink", blushAmount: 0.12, shadowShade: "rose_plum", shadowAmount: 0.32, linerAmount: 0.45, linerColor: 0x140e10, mascaraShade: "midnight_blue", mascaraAmount: 0.35, lashLength: 0.18 }
+      : { lipShade: "berry_mauve", lipAmount: 0.72, blushShade: "rosy_pink", blushAmount: 0.50, shadowShade: "rose_plum", shadowAmount: 0.70, linerAmount: 0.78, linerColor: 0x140e10, mascaraShade: "burgundy_plum", mascaraAmount: 0.84, lashLength: 0.85 },
+    details: { freckles: 0.22, marks: "beauty", scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "star_neck", tattooColor: "ink_white", tattooOpacity: 0.82, cyberware: "v_seams", cyberMetal: "chrome", cyberNeon: "magenta", cyberGlow: 0.82 },
+    morphs: { morph_ears_pointed: 1.0, morph_eyes_large: 0.55, morph_cheekbones_high: 0.48, morph_nose_upturn: 0.35 },
+  }),
+};
+
+const ambientHalo = document.getElementById("ambient-halo");
+const lookToast = document.getElementById("look-toast");
+const btnUndoLook = document.getElementById("btn-undo-look");
+const lookHistory = [];
+let haloPulseTimer = null;
+let toastTimer = null;
+
+function pushLookHistory() {
+  lookHistory.push(avatar.getCharacterDNA(activePreset));
+  if (lookHistory.length > 20) lookHistory.shift();
+  if (btnUndoLook) btnUndoLook.disabled = lookHistory.length === 0;
+}
+
+function showLookToast(message) {
+  if (!lookToast) return;
+  lookToast.textContent = message;
+  lookToast.classList.add("show");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => lookToast.classList.remove("show"), 2500);
+}
+
+function triggerTransitionVisualFeedback(spinButtons = false) {
+  if (ambientHalo) {
+    ambientHalo.classList.remove("scan-pulse");
+    void ambientHalo.offsetWidth;
+    ambientHalo.classList.add("scan-pulse");
+    if (haloPulseTimer) clearTimeout(haloPulseTimer);
+    haloPulseTimer = setTimeout(() => ambientHalo.classList.remove("scan-pulse"), 760);
+  }
+  if (spinButtons) {
+    for (const id of ["btn-randomize-top", "btn-randomize-char", "btn-randomize-mini"]) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      b.classList.remove("rolling");
+      void b.offsetWidth;
+      b.classList.add("rolling");
+      setTimeout(() => b.classList.remove("rolling"), 580);
+    }
+  }
+}
+
+function undoLook() {
+  if (!lookHistory.length) return;
+  const prev = lookHistory.pop();
+  if (btnUndoLook) btnUndoLook.disabled = lookHistory.length === 0;
+  avatar.applyCharacterDNA(prev, { animated: true });
+  avatar.playTransformSound({ variant: "restore" });
+  triggerTransitionVisualFeedback(false);
+  syncActiveGroup("[data-archetype]", "archetype", "");
+  syncAllStudioUI(true);
+  showLookToast("↩ Restored Previous Look");
+  statusLabel.textContent = "↩ Restored previous look";
+}
+if (btnUndoLook) btnUndoLook.addEventListener("click", undoLook);
+
+document.querySelectorAll("[data-archetype]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.archetype;
+    const fn = ARCHETYPES[key];
+    if (!fn) return;
+    pushLookHistory();
+    avatar.applyCharacterDNA(fn(activePreset === "masculine"), { animated: true });
+    triggerTransitionVisualFeedback(false);
+    syncActiveGroup("[data-archetype]", "archetype", key);
+    syncAllStudioUI(true);
+    showLookToast(`✨ ${btn.textContent}`);
+    statusLabel.textContent = `Archetype applied: ${btn.textContent}`;
+  });
+});
+
+// --- Eye Color, Heterochromia & Cyber-Optics Controls ---
+const chkHetero = document.getElementById("chk-heterochromia");
+const eyeRightWrap = document.getElementById("eye-right-wrap");
+if (chkHetero) {
+  chkHetero.addEventListener("change", () => {
+    avatar.setEyeParam("heterochromia", chkHetero.checked);
+    if (eyeRightWrap) eyeRightWrap.classList.toggle("open", chkHetero.checked);
+  });
+}
+document.querySelectorAll("[data-eye-left]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    avatar.setEyeParam("left", btn.dataset.eyeLeft);
+    syncActiveGroup("[data-eye-left]", "eyeLeft", btn.dataset.eyeLeft);
+    if (!avatar.eyeConfig.heterochromia) {
+      syncActiveGroup("[data-eye-right]", "eyeRight", btn.dataset.eyeLeft);
+    }
+  });
+});
+document.querySelectorAll("[data-eye-right]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    avatar.setEyeParam("right", btn.dataset.eyeRight);
+    syncActiveGroup("[data-eye-right]", "eyeRight", btn.dataset.eyeRight);
+  });
+});
+const slCyberEye = document.getElementById("slider-cyber-eye");
+const vlCyberEye = document.getElementById("val-cyber-eye");
+if (slCyberEye) {
+  slCyberEye.addEventListener("input", () => {
+    const v = parseFloat(slCyberEye.value);
+    if (vlCyberEye) vlCyberEye.textContent = v.toFixed(2);
+    avatar.setEyeParam("cyberOptics", v, true);
+  });
+}
+
+// --- Cyberpunk Details Tab Controls (Freckles, Marks, Scars, Tattoos, Cyberware) ---
+for (const [sel, dataKey, paramKey] of [
+  ["[data-marks]", "marks", "marks"],
+  ["[data-scar]", "scar", "scar"],
+  ["[data-tattoo]", "tattoo", "tattoo"],
+  ["[data-tattoo-color]", "tattooColor", "tattooColor"],
+  ["[data-cyber]", "cyber", "cyberware"],
+  ["[data-cyber-metal]", "cyberMetal", "cyberMetal"],
+  ["[data-cyber-neon]", "cyberNeon", "cyberNeon"],
+]) {
+  document.querySelectorAll(sel).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset[dataKey];
+      avatar.setDetailParam(paramKey, val);
+      syncActiveGroup(sel, dataKey, val);
+      // Sync Cyber-Optics glow tint to chosen cyberware neon accent!
+      if (paramKey === "cyberNeon" && val !== "none") {
+        avatar.setEyeParam("cyberColor", val);
+      }
+    });
+  });
+}
+for (const [id, vid, key] of [
+  ["slider-det-freckles", "val-det-freckles", "freckles"],
+  ["slider-det-scar-int", "val-det-scar-int", "scarIntensity"],
+  ["slider-det-scar-fresh", "val-det-scar-fresh", "scarFreshness"],
+  ["slider-det-tat-op", "val-det-tat-op", "tattooOpacity"],
+  ["slider-det-cy-glow", "val-det-cy-glow", "cyberGlow"],
+]) {
+  const el = document.getElementById(id);
+  const lb = document.getElementById(vid);
+  if (el) {
+    el.addEventListener("input", () => {
+      const v = parseFloat(el.value);
+      if (lb) lb.textContent = v.toFixed(2);
+      avatar.setDetailParam(key, v, true);
+    });
+  }
+}
+const btnClearDetails = document.getElementById("btn-clear-details");
+if (btnClearDetails) {
+  btnClearDetails.addEventListener("click", () => {
+    avatar.details = {
+      ...avatar.details,
+      freckles: 0, marks: "none", scar: "none", tattoo: "none", cyberware: "none", cyberNeon: "none",
+    };
+    avatar._syncDetailUniforms();
+    syncAllStudioUI(true);
+  });
+}
+
+// --- Regional / Heritage Craniofacial Base Presets ---
+const HERITAGE_PRESETS = {
+  nordic: {
+    label: "Nordic / Finnish",
+    skinTone: "fair",
+    eyeColor: "blue",
+    hairColor: "blonde",
+    hairShape: { volume: 0.04, length: 0.04, wave: 0.12 },
+    morphs: (isMasc) => ({
+      morph_masculine: isMasc ? 0.85 : 0.0,
+      morph_eyes_deep_set: 0.58,
+      morph_nose_bridge_high: 0.65,
+      morph_face_long: 0.36,
+      morph_cheekbones_high: 0.34,
+      morph_jaw_strong: isMasc ? 0.55 : 0.16,
+      morph_brow_prominent: isMasc ? 0.52 : 0.10,
+      morph_nose_long: 0.22,
+      morph_nose_wide: 0.0,
+      morph_eye_fold: 0.0,
+      morph_midface_project: 0.0,
+      morph_lips_full: isMasc ? 0.05 : 0.20,
+    }),
+  },
+  mediterranean: {
+    label: "Mediterranean",
+    skinTone: "medium_olive",
+    eyeColor: "hazel",
+    hairColor: "dark_brown",
+    hairShape: { volume: 0.10, length: 0.06, wave: 0.38 },
+    morphs: (isMasc) => ({
+      morph_masculine: isMasc ? 0.85 : 0.0,
+      morph_eyes_deep_set: 0.62,
+      morph_nose_bridge_high: 0.74,
+      morph_nose_long: 0.34,
+      morph_brow_prominent: isMasc ? 0.52 : 0.18,
+      morph_lips_full: isMasc ? 0.18 : 0.36,
+      morph_cheekbones_high: 0.30,
+      morph_jaw_strong: isMasc ? 0.48 : 0.16,
+      morph_face_long: 0.26,
+      morph_eye_fold: 0.0,
+      morph_midface_project: 0.08,
+    }),
+  },
+  east_asian: {
+    label: "East Asian",
+    skinTone: "light_warm",
+    eyeColor: "brown",
+    hairColor: "black",
+    hairShape: { volume: 0.02, length: 0.06, wave: 0.05 },
+    morphs: (isMasc) => ({
+      morph_masculine: isMasc ? 0.75 : 0.0,
+      morph_eye_fold: 0.86,
+      morph_cheekbones_high: 0.46,
+      morph_face_wide: 0.28,
+      morph_nose_wide: 0.24,
+      morph_lips_full: isMasc ? 0.16 : 0.26,
+      morph_eyes_deep_set: 0.0,
+      morph_nose_bridge_high: 0.0,
+      morph_brow_prominent: isMasc ? 0.18 : 0.0,
+      morph_face_long: 0.0,
+      morph_midface_project: 0.05,
+    }),
+  },
+  south_asian: {
+    label: "South Asian",
+    skinTone: "brown",
+    eyeColor: "brown",
+    hairColor: "black",
+    hairShape: { volume: 0.12, length: 0.08, wave: 0.34 },
+    morphs: (isMasc) => ({
+      morph_masculine: isMasc ? 0.82 : 0.0,
+      morph_eyes_deep_set: 0.52,
+      morph_eyes_large: 0.46,
+      morph_nose_bridge_high: 0.60,
+      morph_nose_long: 0.30,
+      morph_nose_wide: 0.24,
+      morph_lips_full: isMasc ? 0.26 : 0.48,
+      morph_brow_prominent: isMasc ? 0.48 : 0.16,
+      morph_face_long: 0.22,
+      morph_eye_fold: 0.0,
+      morph_midface_project: 0.16,
+    }),
+  },
+  african: {
+    label: "Sub-Saharan African",
+    skinTone: "deep_rich",
+    eyeColor: "brown",
+    hairColor: "black",
+    hairShape: { volume: 0.28, length: -0.04, wave: 0.92 },
+    morphs: (isMasc) => ({
+      morph_masculine: isMasc ? 0.85 : 0.0,
+      morph_midface_project: 0.84,
+      morph_nose_wide: 0.80,
+      morph_lips_full: isMasc ? 0.62 : 0.88,
+      morph_cheekbones_high: 0.50,
+      morph_jaw_strong: isMasc ? 0.52 : 0.20,
+      morph_eyes_large: 0.30,
+      morph_nose_bridge_high: 0.0,
+      morph_eye_fold: 0.0,
+      morph_eyes_deep_set: 0.12,
+      morph_face_wide: 0.18,
+    }),
+  },
+  middle_eastern: {
+    label: "Middle Eastern",
+    skinTone: "tan_golden",
+    eyeColor: "brown",
+    hairColor: "black",
+    hairShape: { volume: 0.12, length: 0.04, wave: 0.40 },
+    morphs: (isMasc) => ({
+      morph_masculine: isMasc ? 0.88 : 0.0,
+      morph_eyes_deep_set: 0.66,
+      morph_nose_bridge_high: 0.84,
+      morph_nose_long: 0.44,
+      morph_brow_prominent: isMasc ? 0.64 : 0.22,
+      morph_eyes_large: 0.34,
+      morph_lips_full: isMasc ? 0.22 : 0.40,
+      morph_jaw_strong: isMasc ? 0.52 : 0.16,
+      morph_face_long: 0.30,
+      morph_eye_fold: 0.0,
+      morph_midface_project: 0.08,
+    }),
+  },
+  latin_american: {
+    label: "Latin American",
+    skinTone: "tan_golden",
+    eyeColor: "hazel",
+    hairColor: "dark_brown",
+    hairShape: { volume: 0.12, length: 0.06, wave: 0.42 },
+    morphs: (isMasc) => ({
+      morph_masculine: isMasc ? 0.80 : 0.0,
+      morph_midface_project: 0.38,
+      morph_cheekbones_high: 0.52,
+      morph_nose_bridge_high: 0.34,
+      morph_nose_wide: 0.30,
+      morph_lips_full: isMasc ? 0.28 : 0.50,
+      morph_face_wide: 0.22,
+      morph_eyes_deep_set: 0.28,
+      morph_eye_fold: 0.18,
+      morph_jaw_strong: isMasc ? 0.44 : 0.14,
+    }),
+  },
+};
+
+function applyHeritagePreset(key) {
+  const preset = HERITAGE_PRESETS[key];
+  if (!preset) return;
+  pushLookHistory();
+  const isMasc = activePreset === "masculine";
+  const geoOnly = Boolean(document.getElementById("chk-heritage-geo-only")?.checked);
+
+  // Zero out all facial heritage/structure morphs first, then apply chosen regional geometry smoothly
+  const resetMorphs = {};
+  for (const m of APPEARANCE_MORPHS) {
+    if (m.key !== "morph_age_mature" && m.key !== "morph_ears_pointed") {
+      resetMorphs[m.key] = 0;
+    }
+  }
+  const targetMorphs = { ...resetMorphs, ...preset.morphs(isMasc) };
+
+  const curDna = avatar.getCharacterDNA(activePreset);
+  const nextDna = {
+    ...curDna,
+    morphs: { ...curDna.morphs, ...targetMorphs },
+  };
+  if (!geoOnly) {
+    nextDna.skinTone = preset.skinTone;
+    nextDna.hairColor = preset.hairColor;
+    nextDna.hairShape = { ...preset.hairShape };
+    nextDna.eyes = {
+      ...curDna.eyes,
+      left: preset.eyeColor,
+      right: curDna.eyes.heterochromia ? curDna.eyes.right : preset.eyeColor,
+    };
+  }
+  avatar.applyCharacterDNA(nextDna, { animated: true });
+  syncActiveGroup("[data-heritage]", "heritage", key);
+  syncAllStudioUI(true);
+  showLookToast(`🌍 ${preset.label}${geoOnly ? " (Geometry Only)" : ""}`);
+}
+
+document.querySelectorAll("[data-heritage]").forEach((btn) => {
+  btn.addEventListener("click", () => applyHeritagePreset(btn.dataset.heritage));
+});
+
+document.querySelectorAll("[data-lighting]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.lighting;
+    avatar.setLightingPreset(key);
+    syncActiveGroup("[data-lighting]", "lighting", key);
+    showLookToast(`💡 Lighting: ${btn.textContent.trim()}`);
+  });
+});
+
+const sliderSkinSSS = document.getElementById("slider-skin-sss");
+const valSkinSSS = document.getElementById("val-skin-sss");
+if (sliderSkinSSS) {
+  sliderSkinSSS.addEventListener("input", () => {
+    const v = parseFloat(sliderSkinSSS.value);
+    if (valSkinSSS) valSkinSSS.textContent = v.toFixed(2);
+    avatar.setSkinSSS(v);
+  });
+}
+
+const sliderSkinDetail = document.getElementById("slider-skin-detail");
+const valSkinDetail = document.getElementById("val-skin-detail");
+if (sliderSkinDetail) {
+  sliderSkinDetail.addEventListener("input", () => {
+    const v = parseFloat(sliderSkinDetail.value);
+    if (valSkinDetail) valSkinDetail.textContent = v.toFixed(2);
+    avatar.setSkinDetail(v);
+  });
+}
+
+// --- Curated Aesthetic-Harmony Character Randomizer (Top Bar + Studio Drawer + 'R' Shortcut) ---
+const RANDOM_VIBES = [
+  {
+    name: "Neon Netrunner",
+    hairColors: ["black", "silver", "dark_brown"],
+    skins: ["fair", "light_warm", "medium_olive", "brown"],
+    eyes: ["cyber_cyan", "blue", "violet", "gray"],
+    lips: ["deep_plum", "berry_mauve", "natural_nude"],
+    blush: ["berry_flush", "rosy_pink"],
+    shadow: ["smoky_slate", "midnight"],
+    cyber: ["v_seams", "neural_port"],
+    metals: ["titanium", "chrome"],
+    neons: ["cyan", "magenta"],
+    tattoos: ["cyber_geo", "none"],
+    scars: ["none", "brow_slash"],
+    cyberEyeProb: 0.85,
+  },
+  {
+    name: "Editorial Glow",
+    hairColors: ["chestnut", "blonde", "auburn", "dark_brown"],
+    skins: ["fair", "light_warm", "tan_golden", "brown", "deep_rich"],
+    eyes: ["hazel", "green", "brown", "amber"],
+    lips: ["soft_rose", "warm_coral", "natural_nude"],
+    blush: ["soft_peach", "rosy_pink"],
+    shadow: ["warm_bronze", "champagne"],
+    cyber: ["none"],
+    metals: ["gold"],
+    neons: ["none"],
+    tattoos: ["none"],
+    scars: ["none"],
+    cyberEyeProb: 0.0,
+  },
+  {
+    name: "Velvet Noir",
+    hairColors: ["black", "dark_brown", "auburn"],
+    skins: ["fair", "light_warm", "medium_olive", "deep_rich"],
+    eyes: ["gray", "green", "crimson", "hazel"],
+    lips: ["classic_red", "deep_plum", "berry_mauve"],
+    blush: ["berry_flush", "rosy_pink"],
+    shadow: ["smoky_slate", "rose_plum"],
+    cyber: ["none", "mantis_trim"],
+    metals: ["titanium", "gold"],
+    neons: ["none", "crimson"],
+    tattoos: ["star_neck", "none"],
+    scars: ["none"],
+    cyberEyeProb: 0.2,
+  },
+  {
+    name: "Golden Hour",
+    hairColors: ["blonde", "auburn", "chestnut"],
+    skins: ["light_warm", "medium_olive", "tan_golden", "brown"],
+    eyes: ["amber", "hazel", "green", "brown"],
+    lips: ["warm_coral", "natural_nude", "soft_rose"],
+    blush: ["terracotta", "soft_peach"],
+    shadow: ["champagne", "warm_bronze"],
+    cyber: ["none", "mantis_trim"],
+    metals: ["gold", "copper"],
+    neons: ["none", "amber"],
+    tattoos: ["none", "star_neck"],
+    scars: ["none"],
+    cyberEyeProb: 0.15,
+  },
+  {
+    name: "Nordic Frost",
+    hairColors: ["silver", "blonde", "black"],
+    skins: ["fair", "light_warm"],
+    eyes: ["blue", "gray", "cyber_cyan"],
+    lips: ["soft_rose", "berry_mauve", "natural_nude"],
+    blush: ["rosy_pink", "soft_peach"],
+    shadow: ["midnight", "champagne", "smoky_slate"],
+    cyber: ["none", "v_seams"],
+    metals: ["chrome"],
+    neons: ["none", "cyan"],
+    tattoos: ["none", "star_neck"],
+    scars: ["none", "cheek_duel"],
+    cyberEyeProb: 0.35,
+  },
+  {
+    name: "Nomad Rebel",
+    hairColors: ["auburn", "dark_brown", "chestnut", "black"],
+    skins: ["medium_olive", "tan_golden", "brown", "deep_rich"],
+    eyes: ["amber", "green", "brown", "hazel"],
+    lips: ["natural_nude", "warm_coral"],
+    blush: ["terracotta"],
+    shadow: ["warm_bronze", "smoky_slate"],
+    cyber: ["neural_port", "v_seams", "none"],
+    metals: ["copper", "titanium"],
+    neons: ["none", "amber", "lime"],
+    tattoos: ["tribal", "cyber_geo"],
+    scars: ["brow_slash", "cheek_duel", "nose_chin"],
+    cyberEyeProb: 0.3,
+  },
+  {
+    name: "Cyber-Fae Mystic",
+    hairColors: ["silver", "blonde", "auburn", "black"],
+    skins: ["fair", "light_warm", "brown"],
+    eyes: ["violet", "green", "cyber_cyan", "blue"],
+    lips: ["berry_mauve", "soft_rose", "deep_plum"],
+    blush: ["rosy_pink", "berry_flush"],
+    shadow: ["rose_plum", "emerald", "midnight"],
+    cyber: ["v_seams", "none"],
+    metals: ["chrome", "gold"],
+    neons: ["magenta", "cyan", "lime"],
+    tattoos: ["star_neck", "cyber_geo", "none"],
+    scars: ["none"],
+    cyberEyeProb: 0.65,
+    elfEarsProb: 0.85,
+  },
+  {
+    name: "Street Chrome",
+    hairColors: ["black", "silver", "dark_brown", "blonde"],
+    skins: ["light_warm", "tan_golden", "brown", "deep_rich"],
+    eyes: ["cyber_cyan", "amber", "crimson", "gray"],
+    lips: ["classic_red", "deep_plum", "natural_nude"],
+    blush: ["terracotta", "berry_flush"],
+    shadow: ["smoky_slate", "emerald", "midnight"],
+    cyber: ["mantis_trim", "v_seams", "neural_port"],
+    metals: ["chrome", "gold", "titanium"],
+    neons: ["cyan", "lime", "crimson", "amber"],
+    tattoos: ["cyber_geo", "tribal", "none"],
+    scars: ["brow_slash", "nose_chin", "none"],
+    cyberEyeProb: 0.75,
+  },
+];
+
+let lastVibeIndex = -1;
+function randomizeCharacter() {
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const randRange = (a, b) => +(a + Math.random() * (b - a)).toFixed(2);
+  pushLookHistory();
+
+  let vibeIdx = Math.floor(Math.random() * RANDOM_VIBES.length);
+  if (vibeIdx === lastVibeIndex) vibeIdx = (vibeIdx + 1) % RANDOM_VIBES.length;
+  lastVibeIndex = vibeIdx;
+  const vibe = RANDOM_VIBES[vibeIdx];
+  const isMasc = activePreset === "masculine";
+
+  const eL = pick(vibe.eyes);
+  const het = Math.random() < 0.28;
+  const eR = het ? pick(vibe.eyes.filter((e) => e !== eL).length ? vibe.eyes.filter((e) => e !== eL) : vibe.eyes) : eL;
+  const cy = pick(vibe.cyber);
+  const neon = cy === "none" ? "none" : pick(vibe.neons);
+  const scar = pick(vibe.scars);
+  const tat = pick(vibe.tattoos);
+  const cyberEye = Math.random() < vibe.cyberEyeProb ? randRange(0.28, 0.55) : 0;
+  const elfEars = Math.random() < (vibe.elfEarsProb ?? 0.12) ? randRange(0.65, 1.0) : 0;
+
+  // Truly Diverse Per-Feature 3D Craniofacial Shape Randomizer!
+  // Independently randomizes Face Silhouette, Cheekbones/Buccal Tissue, Eye Shape, Nose Shape & Mouth Shape
+  // across bold contrasting anatomical profiles so EVERY Randomize click sculpts a genuinely new person!
+  const heritageKeys = Object.keys(HERITAGE_PRESETS);
+  const pickedHeritageKey = pick(heritageKeys);
+  const hPres = HERITAGE_PRESETS[pickedHeritageKey];
+  const hMorphs = hPres.morphs(isMasc);
+
+  // 1. Face & Jaw Silhouette (tasteful lifelike ranges -> genuinely distinct people, never caricature!)
+  const faceShapes = [
+    { name: "Heart-V",   m: { morph_face_wide: randRange(0.0, 0.20), morph_face_long: randRange(0.15, 0.45), morph_jaw_strong: randRange(0.0, 0.15), morph_chin_pointed: randRange(0.45, 0.80) } },
+    { name: "Chiseled",  m: { morph_face_wide: randRange(0.20, 0.55), morph_face_long: randRange(0.18, 0.50), morph_jaw_strong: randRange(0.45, 0.82), morph_chin_pointed: 0 } },
+    { name: "Long Oval", m: { morph_face_wide: 0, morph_face_long: randRange(0.45, 0.82), morph_jaw_strong: randRange(0.05, 0.30), morph_chin_pointed: randRange(0.15, 0.45) } },
+    { name: "Soft Round",m: { morph_face_wide: randRange(0.45, 0.82), morph_face_long: 0, morph_jaw_strong: randRange(0.0, 0.22), morph_chin_pointed: 0 } },
+    { name: "Angular",   m: { morph_face_wide: randRange(0.10, 0.40), morph_face_long: randRange(0.28, 0.68), morph_jaw_strong: randRange(0.40, 0.78), morph_chin_cleft: randRange(0.28, 0.75) } },
+  ];
+  // 2. Cheekbone & Buccal Soft Tissue
+  const cheekShapes = [
+    { morph_cheekbones_high: randRange(0.50, 0.82), morph_cheeks_hollow: randRange(0.38, 0.75), morph_cheeks_full: 0 },
+    { morph_cheekbones_high: randRange(0.08, 0.35), morph_cheeks_hollow: 0, morph_cheeks_full: randRange(0.42, 0.80) },
+    { morph_cheekbones_high: randRange(0.40, 0.72), morph_cheeks_hollow: randRange(0.0, 0.30), morph_cheeks_full: randRange(0.08, 0.35) },
+    { morph_cheekbones_high: randRange(0.0, 0.22), morph_cheeks_hollow: randRange(0.20, 0.58), morph_cheeks_full: 0 },
+  ];
+  // 3. Eye Shape (Large Doe vs Cat-Eye Almond vs Hooded/Deep-Set vs Soft Fold)
+  const eyeShapes = [
+    { morph_eyes_large: randRange(0.50, 0.85), morph_eyes_almond: 0, morph_eye_fold: randRange(0.0, 0.20), morph_eyes_deep_set: randRange(0.0, 0.30) },
+    { morph_eyes_large: 0, morph_eyes_almond: randRange(0.48, 0.82), morph_eye_fold: randRange(0.0, 0.32), morph_eyes_deep_set: randRange(0.12, 0.55) },
+    { morph_eyes_large: randRange(0.0, 0.20), morph_eyes_almond: randRange(0.15, 0.48), morph_eye_fold: randRange(0.48, 0.85), morph_eyes_deep_set: 0 },
+    { morph_eyes_large: randRange(0.12, 0.42), morph_eyes_almond: randRange(0.12, 0.45), morph_eye_fold: 0, morph_eyes_deep_set: randRange(0.50, 0.85), morph_brow_prominent: randRange(0.30, 0.72) },
+  ];
+  // 4. Nose Shape (Button Upturn vs Prominent Long Bridge vs Broad vs Slender Narrow)
+  const noseShapes = [
+    { morph_nose_upturn: randRange(0.45, 0.82), morph_nose_narrow: randRange(0.28, 0.72), morph_nose_wide: 0, morph_nose_long: 0, morph_nose_bridge_high: randRange(0.0, 0.22) },
+    { morph_nose_long: randRange(0.42, 0.78), morph_nose_bridge_high: randRange(0.45, 0.82), morph_nose_narrow: randRange(0.18, 0.58), morph_nose_wide: 0, morph_nose_upturn: 0 },
+    { morph_nose_wide: randRange(0.45, 0.82), morph_nose_narrow: 0, morph_nose_long: randRange(0.0, 0.38), morph_nose_bridge_high: randRange(0.0, 0.30), morph_nose_upturn: randRange(0.0, 0.25) },
+    { morph_nose_narrow: randRange(0.48, 0.82), morph_nose_bridge_high: randRange(0.25, 0.68), morph_nose_long: randRange(0.12, 0.45), morph_nose_wide: 0, morph_nose_upturn: randRange(0.08, 0.38) },
+    { morph_nose_wide: randRange(0.18, 0.48), morph_nose_long: randRange(0.28, 0.65), morph_nose_bridge_high: randRange(0.32, 0.70), morph_nose_narrow: 0, morph_nose_upturn: 0 },
+  ];
+  // 5. Mouth & Lip Shape (Wide Generous vs Petite Rosebud vs Plush Full vs Sleek Natural)
+  const mouthShapes = [
+    { morph_mouth_wide: randRange(0.45, 0.82), morph_mouth_narrow: 0, morph_lips_full: randRange(0.20, 0.72) },
+    { morph_mouth_wide: 0, morph_mouth_narrow: randRange(0.45, 0.82), morph_lips_full: randRange(0.40, 0.80) },
+    { morph_mouth_wide: randRange(0.0, 0.28), morph_mouth_narrow: 0, morph_lips_full: randRange(0.55, 0.85) },
+    { morph_mouth_wide: randRange(0.12, 0.48), morph_mouth_narrow: 0, morph_lips_full: randRange(0.0, 0.20) },
+    { morph_mouth_wide: 0, morph_mouth_narrow: randRange(0.25, 0.62), morph_lips_full: randRange(0.05, 0.30) },
+  ];
+
+  const facePick = pick(faceShapes);
+  const morphs = {};
+  for (const item of APPEARANCE_MORPHS) morphs[item.key] = 0;
+  Object.assign(
+    morphs,
+    hMorphs,
+    facePick.m,
+    pick(cheekShapes),
+    pick(eyeShapes),
+    pick(noseShapes),
+    pick(mouthShapes),
+    {
+      morph_masculine: isMasc ? randRange(0.60, 1.0) : 0,
+      morph_feminine: isMasc ? 0 : randRange(0.0, 0.75),
+      morph_age_mature: Math.random() < 0.24 ? randRange(0.22, 0.68) : 0,
+      morph_midface_project: Math.random() < 0.35 ? randRange(0.25, 0.85) : randRange(0.0, 0.20),
+      morph_brow_prominent: isMasc ? randRange(0.25, 0.90) : (Math.random() < 0.30 ? randRange(0.18, 0.58) : 0),
+      morph_chin_cleft: morphs.morph_chin_cleft || (Math.random() < (isMasc ? 0.35 : 0.16) ? randRange(0.25, 0.80) : 0),
+      morph_ears_pointed: elfEars,
+    }
+  );
+  // Ensure clean rounding to 2 decimals for sliders
+  for (const k of Object.keys(morphs)) {
+    morphs[k] = +Math.max(0, Math.min(1, Number(morphs[k]) || 0)).toFixed(2);
+  }
+
+  // Distinct 3D Hair Silhouette (Style + Volume + Length + Wave/Curl!)
+  const hairPool = isMasc
+    ? ["short", "slick", "medium", "short", "slick", "none"]
+    : ["long", "medium", "short", "slick", "long", "medium"];
+  const pickedHairStyle = pick(hairPool);
+  const hairShape = {
+    volume: randRange(-0.18, 0.40),
+    length: randRange(-0.25, 0.42),
+    wave:   Math.random() < 0.70 ? randRange(0.18, 0.95) : randRange(0.0, 0.15),
+  };
+
+  const dna = {
+    hairStyle: pickedHairStyle,
+    hairColor: pick(vibe.hairColors),
+    hairShape,
+    beardStyle: isMasc ? pick(["none", "stubble", "stubble", "goatee", "full"]) : "none",
+    skinTone: pick(vibe.skins),
+    eyes: { left: eL, right: eR, heterochromia: het, cyberOptics: cyberEye, cyberColor: neon === "none" ? "cyan" : neon },
+    makeup: isMasc
+      ? {
+          lipShade: "natural_nude", lipAmount: 0,
+          blushShade: "soft_peach", blushAmount: 0,
+          shadowShade: pick(vibe.shadow), shadowAmount: Math.random() < 0.22 ? randRange(0.22, 0.42) : 0,
+          linerAmount: Math.random() < 0.18 ? randRange(0.25, 0.48) : 0,
+          linerColor: 0x121014,
+          mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0,
+        }
+      : {
+          lipShade: pick(vibe.lips),
+          lipAmount: randRange(0.36, 0.86),
+          blushShade: pick(vibe.blush),
+          blushAmount: randRange(0.24, 0.52),
+          shadowShade: pick(vibe.shadow),
+          shadowAmount: randRange(0.32, 0.78),
+          linerAmount: randRange(0.35, 0.85),
+          linerColor: 0x120e12,
+          mascaraShade: pick(["jet_black", "jet_black", "soft_espresso", "midnight_blue", "burgundy_plum"]),
+          mascaraAmount: randRange(0.38, 0.96),
+          lashLength: randRange(0.20, 0.95),
+        },
+    details: {
+      freckles: Math.random() < 0.42 ? randRange(0.18, 0.62) : 0,
+      marks: pick(["none", "none", "beauty", "moles"]),
+      scar,
+      scarIntensity: randRange(0.65, 0.92),
+      scarFreshness: randRange(0.12, 0.48),
+      tattoo: tat,
+      tattooColor: tat === "star_neck" ? pick(["ink_black", "ink_gold", "ink_white"]) : pick(["ink_black", "ink_navy", "ink_red"]),
+      tattooOpacity: randRange(0.68, 0.88),
+      cyberware: cy,
+      cyberMetal: pick(vibe.metals),
+      cyberNeon: neon,
+      cyberGlow: randRange(0.28, 0.52),
+    },
+    morphs,
+  };
+
+  avatar.applyCharacterDNA(dna, { animated: true });
+  avatar.playTransformSound({ variant: "randomize", duration: 0.76 });
+  triggerTransitionVisualFeedback(true);
+  syncActiveGroup("[data-archetype]", "archetype", "");
+  syncActiveGroup("[data-heritage]", "heritage", pickedHeritageKey);
+  syncAllStudioUI(true);
+
+  const tags = [hPres.label, vibe.name, facePick.name];
+  if (het) tags.push("Heterochromia");
+  if (elfEars > 0.3) tags.push("Elven Ears");
+  if (cy !== "none") tags.push(cy === "v_seams" ? "V-Seams" : cy === "neural_port" ? "Neural Port" : "Mantis Trim");
+  else if (scar !== "none") tags.push("Scarred");
+  const summary = `🎲 ${tags.join(" · ")}`;
+  showLookToast(summary);
+  statusLabel.textContent = summary;
+}
+
+const btnRandomizeTop = document.getElementById("btn-randomize-top");
+if (btnRandomizeTop) btnRandomizeTop.addEventListener("click", randomizeCharacter);
+const btnRandomize = document.getElementById("btn-randomize-char");
+if (btnRandomize) btnRandomize.addEventListener("click", randomizeCharacter);
+if (btnRandomizeMini) btnRandomizeMini.addEventListener("click", randomizeCharacter);
+
+// Keyboard shortcuts: Press 'R' to Randomize, Cmd/Ctrl+Z to Undo Look (outside text fields)
+// Wake up napping avatar on any typing or click interaction
+inputText.addEventListener("input", () => avatar.notifyActivity());
+window.addEventListener("keydown", (e) => {
+  avatar.notifyActivity();
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "r") {
+    e.preventDefault();
+    randomizeCharacter();
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+    if (lookHistory.length) {
+      e.preventDefault();
+      undoLook();
+    }
+  }
+});
+
+const btnExportDNA = document.getElementById("btn-export-dna");
+if (btnExportDNA) {
+  btnExportDNA.addEventListener("click", async () => {
+    const json = JSON.stringify(avatar.getCharacterDNA(activePreset), null, 2);
+    try {
+      await navigator.clipboard.writeText(json);
+      statusLabel.textContent = "💾 Character DNA copied to clipboard!";
+    } catch {
+      window.prompt("Copy your Character DNA JSON:", json);
+    }
+  });
+}
+
+const btnImportDNA = document.getElementById("btn-import-dna");
+if (btnImportDNA) {
+  btnImportDNA.addEventListener("click", async () => {
+    const raw = window.prompt("Paste Character DNA JSON:");
+    if (!raw) return;
+    try {
+      const dna = JSON.parse(raw);
+      if (dna.basePreset && dna.basePreset !== activePreset) {
+        await loadPreset(dna.basePreset);
+      }
+      pushLookHistory();
+      avatar.applyCharacterDNA(dna, { animated: true });
+      triggerTransitionVisualFeedback(false);
+      syncAllStudioUI(true);
+      showLookToast("📥 Character DNA Loaded");
+      statusLabel.textContent = "📥 Character DNA loaded!";
+    } catch (e) {
+      statusLabel.textContent = `Invalid Character DNA JSON: ${e.message}`;
+    }
+  });
+}
+
+// Visual Chip & Swatch Controls (Style & Makeup Tabs)
+document.querySelectorAll("[data-hair-style]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.hairStyle;
+    avatar.setHairStyle(val, true);
+    if (selectHairStyle) selectHairStyle.value = val;
+    syncActiveGroup("[data-hair-style]", "hairStyle", val);
+  });
+});
+document.querySelectorAll("[data-hair-color]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.hairColor;
+    avatar.setHairColor(val);
+    if (selectHairColor) selectHairColor.value = val;
+    syncActiveGroup("[data-hair-color]", "hairColor", val);
+  });
+});
+for (const [id, vid, key] of [
+  ["slider-hair-volume", "val-hair-volume", "volume"],
+  ["slider-hair-length", "val-hair-length", "length"],
+  ["slider-hair-wave",   "val-hair-wave",   "wave"],
+]) {
+  const el = document.getElementById(id);
+  const lb = document.getElementById(vid);
+  if (el) {
+    el.addEventListener("input", () => {
+      const v = parseFloat(el.value);
+      if (lb) lb.textContent = v.toFixed(2);
+      avatar.setHairShapeParam(key, v, true);
+    });
+  }
+}
+document.querySelectorAll("[data-skin-tone]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.skinTone;
+    avatar.setSkinTone(val);
+    if (selectSkinTone) selectSkinTone.value = val;
+    syncActiveGroup("[data-skin-tone]", "skinTone", val);
+  });
+});
+document.querySelectorAll("[data-beard-style]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.beardStyle;
+    avatar.setBeardStyle(val, true);
+    if (selectBeardStyle) selectBeardStyle.value = val;
+    syncActiveGroup("[data-beard-style]", "beardStyle", val);
+  });
+});
+document.querySelectorAll("[data-makeup-preset]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.makeupPreset;
+    const mk = avatar.setMakeupPreset(val);
+    if (selectMakeupPreset) selectMakeupPreset.value = val;
+    syncActiveGroup("[data-makeup-preset]", "makeupPreset", val);
+    syncMakeupUI(mk);
+  });
+});
+document.querySelectorAll("[data-lip-shade]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.lipShade;
+    avatar.setMakeupParam("lipShade", val);
+    if (selectLipShade) selectLipShade.value = val;
+    syncActiveGroup("[data-lip-shade]", "lipShade", val);
+    if (avatar.makeup.lipAmount < 0.08) {
+      avatar.setMakeupParam("lipAmount", 0.55);
+      syncMakeupUI(avatar.makeup);
+    }
+  });
+});
+document.querySelectorAll("[data-blush-shade]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.blushShade;
+    avatar.setMakeupParam("blushShade", val);
+    syncActiveGroup("[data-blush-shade]", "blushShade", val);
+    if (avatar.makeup.blushAmount < 0.08) {
+      avatar.setMakeupParam("blushAmount", 0.45);
+      syncMakeupUI(avatar.makeup);
+    }
+  });
+});
+document.querySelectorAll("[data-shadow-shade]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.shadowShade;
+    avatar.setMakeupParam("shadowShade", val);
+    syncActiveGroup("[data-shadow-shade]", "shadowShade", val);
+    if (avatar.makeup.shadowAmount < 0.08) {
+      avatar.setMakeupParam("shadowAmount", 0.55);
+      syncMakeupUI(avatar.makeup);
+    }
+  });
+});
+document.querySelectorAll("[data-mascara-shade]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const val = btn.dataset.mascaraShade;
+    avatar.setMakeupParam("mascaraShade", val);
+    syncActiveGroup("[data-mascara-shade]", "mascaraShade", val);
+    if ((avatar.makeup.mascaraAmount ?? 0) < 0.12) {
+      avatar.setMakeupParam("mascaraAmount", 0.65);
+      if ((avatar.makeup.lashLength ?? 0) < 0.15) avatar.setMakeupParam("lashLength", 0.45);
+      syncMakeupUI(avatar.makeup);
+    }
+  });
+});
+const btnClearMakeup = document.getElementById("btn-clear-makeup");
+if (btnClearMakeup) {
+  btnClearMakeup.addEventListener("click", () => {
+    const mk = avatar.setMakeupPreset("none");
+    if (selectMakeupPreset) selectMakeupPreset.value = "none";
+    syncActiveGroup("[data-makeup-preset]", "makeupPreset", "none");
+    syncMakeupUI(mk);
+  });
+}
+
+if (selectHairStyle) {
+  selectHairStyle.addEventListener("change", () => avatar.setHairStyle(selectHairStyle.value));
+}
+if (selectHairColor) {
+  selectHairColor.addEventListener("change", () => avatar.setHairColor(selectHairColor.value));
+}
+if (selectBeardStyle) {
+  selectBeardStyle.addEventListener("change", () => avatar.setBeardStyle(selectBeardStyle.value));
+}
+if (selectSkinTone) {
+  selectSkinTone.addEventListener("change", () => avatar.setSkinTone(selectSkinTone.value));
+}
+if (selectMakeupPreset) {
+  selectMakeupPreset.addEventListener("change", () => {
+    const mk = avatar.setMakeupPreset(selectMakeupPreset.value);
+    syncMakeupUI(mk);
+  });
+}
+if (selectLipShade) {
+  selectLipShade.addEventListener("change", () => avatar.setMakeupParam("lipShade", selectLipShade.value));
+}
+for (const [el, lbl, key] of [
+  [sliderMkLip, valMkLip, "lipAmount"],
+  [sliderMkBlush, valMkBlush, "blushAmount"],
+  [sliderMkShadow, valMkShadow, "shadowAmount"],
+  [sliderMkLiner, valMkLiner, "linerAmount"],
+  [sliderMkMascara, valMkMascara, "mascaraAmount"],
+  [sliderMkLashLen, valMkLashLen, "lashLength"],
+]) {
+  if (el) {
+    el.addEventListener("input", () => {
+      const v = parseFloat(el.value);
+      lbl.textContent = v.toFixed(2);
+      avatar.setMakeupParam(key, v, true);
+    });
+  }
+}
+
+btnResetMorphs.addEventListener("click", () => {
+  avatar.resetAppearanceMorphs(true);
+  syncAllStudioUI(true);
+});
+
+btnMic.addEventListener("click", () => {
+  speech.toggleListening();
+});
+
+btnInterrupt.addEventListener("click", () => {
+  strata.abort();
+  speech.cancelSpeech();
+  setAppState("idle", "Interrupted · Ready");
+});
+
+function handleSendText() {
+  const val = inputText.value.trim();
+  if (!val) return;
+  inputText.value = "";
+  sendUserMessage(val);
+}
+
+btnSend.addEventListener("click", handleSendText);
+inputText.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    handleSendText();
+  }
+});
+
+// Interactive Expression Showcase, Multi-Emotion Talk Demo & Live Testing Pills
+let reelTimer = null;
+const REEL_SEQUENCE = [
+  { mood: "happy", label: "😊 Warm Smile" },
+  { mood: "laugh", label: "😄 Joyful Laugh" },
+  { mood: "wink", label: "😉 Playful Wink" },
+  { mood: "surprised", label: "😮 Surprised" },
+  { mood: "curious", label: "🤔 Curious" },
+  { mood: "thinking", label: "💭 Thinking" },
+  { mood: "skeptical", label: "🤨 Skeptical" },
+  { mood: "sad", label: "😢 Empathetic / Sad" },
+  { mood: "angry", label: "😠 Serious / Furrowed" },
+  { mood: "kiss", label: "😘 Pucker / Kiss" },
+  { mood: "cheekPuff", label: "😤 Cheek Puff" },
+  { mood: "neutral", label: "😌 Neutral" },
+];
+
+function stopReel() {
+  if (reelTimer) {
+    clearTimeout(reelTimer);
+    reelTimer = null;
+  }
+  const reelBtn = document.querySelector('.pill[data-demo="reel"]');
+  if (reelBtn) {
+    reelBtn.classList.remove("active");
+    reelBtn.textContent = "🎬 Expression Reel";
+  }
+}
+
+function highlightMoodPill(mood) {
+  document.querySelectorAll(".pill[data-demo]").forEach((p) => {
+    if (p.dataset.demo !== "reel" && p.dataset.demo !== "talk") {
+      p.classList.toggle("active", p.dataset.demo === mood);
+    }
+  });
+}
+
+function startExpressionReel() {
+  if (reelTimer) {
+    stopReel();
+    avatar.setMood("neutral");
+    highlightMoodPill("neutral");
+    statusLabel.textContent = "Expression reel stopped";
+    return;
+  }
+  speech.cancelSpeech();
+  const reelBtn = document.querySelector('.pill[data-demo="reel"]');
+  if (reelBtn) {
+    reelBtn.classList.add("active");
+    reelBtn.textContent = "⏹ Stop Reel";
+  }
+  let idx = 0;
+  const step = () => {
+    const item = REEL_SEQUENCE[idx];
+    avatar.setMood(item.mood);
+    highlightMoodPill(item.mood);
+    statusLabel.textContent = `Demo Reel: ${item.label}`;
+    idx += 1;
+    if (idx < REEL_SEQUENCE.length) {
+      reelTimer = setTimeout(step, 2100);
+    } else {
+      reelTimer = setTimeout(() => {
+        stopReel();
+        statusLabel.textContent = "Idle · Ready to chat";
+      }, 1500);
+    }
+  };
+  step();
+}
+
+function startExpressiveTalkDemo() {
+  stopReel();
+  speech.cancelSpeech();
+  const isFi = (speech.lang || "fi-FI").toLowerCase().startsWith("fi");
+  const lines = isFi
+    ? [
+        "Moi! Tosi kiva tavata sinut tänään.",
+        "Vau, katso miten sulavasti silmäni, kulmakarvani ja huuleni liikkuvat!",
+        "Mietitkö, mitä muita ilmeitä osaan tehdä?",
+        "Meidän kesken, osaan jopa iskeä silmää!",
+        "Haha, tästä tulee todella hauskaa Stratan kanssa!",
+      ]
+    : [
+        "Hello! I am so glad to meet you today.",
+        "Whoa, look how smoothly my eyes, eyebrows, and mouth move in real time!",
+        "Wait, do you wonder what other expressions I can make?",
+        "Between us, I can even give you a cheeky wink!",
+        "Haha, this is going to be so much fun with Strata!",
+      ];
+  for (const line of lines) {
+    speech.enqueueSpeech(line);
+  }
+}
+
+document.querySelectorAll(".pill[data-demo]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const demo = btn.dataset.demo;
+    if (demo === "vision") {
+      toggleFaceMirror();
+      return;
+    }
+    if (visionActive) stopFaceMirror();
+    if (demo === "talk") {
+      startExpressiveTalkDemo();
+    } else if (demo === "reel") {
+      startExpressionReel();
+    } else if (demo === "blink") {
+      avatar.triggerBlink();
+    } else if (demo === "yawn") {
+      stopReel();
+      avatar.triggerYawn();
+      highlightMoodPill("neutral");
+      statusLabel.textContent = "🥱 Yawning...";
+    } else if (["cough", "whistle", "sneeze", "throatClear", "sigh", "gasp", "eyeRoll", "nodYes", "shakeNo", "scare", "tongueOut"].includes(demo)) {
+      stopReel();
+      avatar.triggerGesture(demo, { withSound: true });
+      highlightMoodPill("neutral");
+      statusLabel.textContent = `Gesture: ${btn.textContent}`;
+    } else if (demo === "sleep") {
+      stopReel();
+      avatar.triggerSleep();
+      highlightMoodPill("neutral");
+      statusLabel.textContent = "😴 Dozing off... (move or type to wake up)";
+    } else {
+      stopReel();
+      avatar.setMood(demo);
+      highlightMoodPill(demo);
+      statusLabel.textContent = `Expression: ${btn.textContent}`;
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Local In-Browser Vision Face Mirror Mode (MediaPipe Face Landmarker)
+// ---------------------------------------------------------------------------
+const btnFaceMirror    = document.getElementById("btn-face-mirror");
+const pillFaceMirror   = document.getElementById("pill-face-mirror");
+const visionPip        = document.getElementById("vision-pip");
+const visionVideo      = document.getElementById("vision-video");
+const visionOverlay    = document.getElementById("vision-overlay");
+const visionDot        = document.getElementById("vision-dot");
+const visionStatusEl   = document.getElementById("vision-status");
+const btnVisionRecenter = document.getElementById("btn-vision-recenter");
+const btnVisionMesh    = document.getElementById("btn-vision-mesh");
+const btnVisionMirror  = document.getElementById("btn-vision-mirror");
+const btnVisionStop    = document.getElementById("btn-vision-stop");
+
+let visionTracker = null;
+let visionActive = false;
+let visionBusy = false;
+
+function syncVisionUI(active) {
+  if (btnFaceMirror) btnFaceMirror.classList.toggle("active", active);
+  if (pillFaceMirror) {
+    pillFaceMirror.classList.toggle("active", active);
+    pillFaceMirror.textContent = active ? "⏹ Stop Mirror" : "📷 Face Mirror";
+  }
+  if (visionPip) visionPip.classList.toggle("hidden", !active);
+}
+
+async function startFaceMirror() {
+  if (visionBusy || visionActive) return;
+  visionBusy = true;
+  stopReel();
+  speech.cancelSpeech();
+
+  if (!visionTracker) {
+    visionTracker = new VisionFaceTracker({
+      videoEl: visionVideo,
+      overlayCanvas: visionOverlay,
+      onFrame: (frame) => avatar.updateVisionFrame(frame),
+      onStatus: (st) => {
+        if (visionStatusEl && st.text) visionStatusEl.textContent = st.text;
+        if (visionDot) visionDot.classList.toggle("tracking", Boolean(st.faceDetected));
+        if (st.phase === "loading" || st.phase === "camera") {
+          statusLabel.textContent = `📷 ${st.text}`;
+        } else if (st.phase === "active") {
+          statusLabel.textContent = st.faceDetected
+            ? `📷 Face Mirror active (${st.fps || 30} FPS · 100% local in browser)`
+            : "📷 Face Mirror active · Look at the camera";
+        }
+      },
+    });
+  }
+
+  syncVisionUI(true);
+  if (visionStatusEl) visionStatusEl.textContent = "Starting webcam...";
+  statusLabel.textContent = "📷 Requesting camera & loading local AI model...";
+
+  try {
+    await visionTracker.start();
+    visionActive = true;
+    avatar.setVisionTrackingEnabled(true);
+    highlightMoodPill("");
+    showLookToast?.("📷 Local AI Face Mirror Active — Blink, smile & turn your head!");
+  } catch (err) {
+    console.error("Face Mirror error:", err);
+    visionActive = false;
+    avatar.setVisionTrackingEnabled(false);
+    syncVisionUI(false);
+    const msg = err?.message || String(err);
+    statusLabel.textContent = `📷 ${msg}`;
+    showLookToast?.(`📷 ${msg}`);
+  } finally {
+    visionBusy = false;
+  }
+}
+
+function stopFaceMirror() {
+  if (visionTracker) visionTracker.stop();
+  visionActive = false;
+  avatar.setVisionTrackingEnabled(false);
+  if (visionDot) visionDot.classList.remove("tracking");
+  syncVisionUI(false);
+  statusLabel.textContent = "Idle · Ready to chat";
+}
+
+function toggleFaceMirror() {
+  if (visionActive) stopFaceMirror();
+  else startFaceMirror();
+}
+
+btnFaceMirror?.addEventListener("click", toggleFaceMirror);
+btnVisionStop?.addEventListener("click", stopFaceMirror);
+btnVisionRecenter?.addEventListener("click", () => {
+  visionTracker?.recenter();
+  if (visionStatusEl) visionStatusEl.textContent = "Recentering neutral pose...";
+  showLookToast?.("🎯 Head pose neutral recentered");
+});
+btnVisionMesh?.addEventListener("click", () => {
+  if (!visionTracker) return;
+  const next = !visionTracker.showMesh;
+  visionTracker.setShowMesh(next);
+  btnVisionMesh.classList.toggle("active", next);
+});
+btnVisionMirror?.addEventListener("click", () => {
+  if (!visionTracker) return;
+  const next = !visionTracker.mirror;
+  visionTracker.setMirror(next);
+  btnVisionMirror.classList.toggle("active", next);
+  visionVideo?.classList.toggle("mirrored", next);
+});
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+async function boot() {
+  buildAppearanceSliders();
+  applyLanguage("fi-FI");
+  try {
+    const cfg = await fetch("/api/config").then((r) => r.json());
+    if (cfg.defaultStrataUrl) {
+      inputStrataUrl.value = cfg.defaultStrataUrl;
+      strata.baseUrl = cfg.defaultStrataUrl;
+    }
+    if (typeof cfg.localTtsAvailable === "boolean") {
+      const chkTts = document.getElementById("chk-local-audio-tts");
+      speech.useLocalAudioTts = cfg.localTtsAvailable && (!chkTts || chkTts.checked);
+      if (chkTts && !cfg.localTtsAvailable) {
+        chkTts.checked = false;
+        chkTts.disabled = true;
+      }
+    }
+  } catch (_) {}
+
+  await loadPreset("feminine");
+  populateVoices();
+  connectStrata();
+}
+
+boot();

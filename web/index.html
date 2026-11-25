@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Strata 3D Talking Avatar</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" />
+  <link rel="stylesheet" href="./styles.css?v=sidebar1" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app" data-state="idle">
+    <!-- 3D WebGL Viewport -->
+    <div id="viewport-container">
+      <div id="ambient-halo"></div>
+      <canvas id="avatar-canvas"></canvas>
+      <div id="look-toast" class="glass" aria-live="polite"></div>
+      <!-- Local In-Browser Vision Face Mirror PiP HUD -->
+      <aside id="vision-pip" class="glass hidden" aria-label="Local AI Face Mirror preview">
+        <div class="vision-pip-stage">
+          <video id="vision-video" autoplay playsinline muted class="mirrored"></video>
+          <canvas id="vision-overlay"></canvas>
+          <div class="vision-badge">
+            <span class="vision-dot" id="vision-dot"></span>
+            <span id="vision-status">Loading local AI...</span>
+          </div>
+        </div>
+        <div class="vision-pip-bar">
+          <button id="btn-vision-recenter" class="vision-mini-btn" title="Recenter neutral head pose">🎯 Recenter</button>
+          <button id="btn-vision-mesh" class="vision-mini-btn active" title="Toggle 468-point face mesh">🕸️ Mesh</button>
+          <button id="btn-vision-mirror" class="vision-mini-btn active" title="Mirror left/right">🪞 Mirror</button>
+          <button id="btn-vision-stop" class="vision-mini-btn danger" title="Stop Face Mirror">✕</button>
+        </div>
+      </aside>
+      <div id="loading-overlay">
+        <div class="spinner"></div>
+        <div id="loading-text">Loading 3D Avatar...</div>
+      </div>
+    </div>
+
+    <!-- Compact Floating Handles (shown when Left or Right Sidebar is collapsed) -->
+    <div class="float-corner float-left">
+      <button id="btn-toggle-transcript" class="float-pill glass" title="Show Chat & Controls Sidebar">💬 Chat</button>
+    </div>
+    <div class="float-corner float-right">
+      <button id="btn-randomize-mini" class="float-pill glass accent" title="Randomize Avatar Look (Press R)">🎲</button>
+      <button id="btn-open-right" class="float-pill glass" title="Show Expressions & Gestures Sidebar">🎭 Actions</button>
+      <button id="btn-open-studio-mini" class="float-pill glass" title="Open Avatar Studio">⚙️</button>
+    </div>
+
+    <!-- LEFT SIDEBAR: Brand, Quick Look Controls, Full-Height Chat Transcript & Voice/Text Input -->
+    <aside id="left-sidebar" class="sidebar left-sidebar glass" aria-label="Chat and controls sidebar">
+      <header class="sidebar-top">
+        <div class="brand">
+          <span class="status-dot" id="strata-dot" title="Strata connection"></span>
+          <div class="brand-text">
+            <div class="brand-title">Strata 3D Avatar</div>
+            <div class="brand-sub" id="status-label">Idle · Ready to chat</div>
+          </div>
+        </div>
+        <button id="btn-collapse-left" class="icon-btn compact" title="Hide Left Sidebar">◧</button>
+      </header>
+
+      <div class="sidebar-controls">
+        <div class="ctrl-row">
+          <div class="segmented" role="group" aria-label="Language">
+            <button id="btn-lang-fi" class="seg-btn active" data-lang="fi-FI">FI</button>
+            <button id="btn-lang-en" class="seg-btn" data-lang="en-US">EN</button>
+          </div>
+          <div class="segmented flex-1" role="group" aria-label="Avatar preset">
+            <button id="btn-preset-fem" class="seg-btn active" data-preset="feminine">Fem</button>
+            <button id="btn-preset-masc" class="seg-btn" data-preset="masculine">Masc</button>
+          </div>
+        </div>
+        <div class="ctrl-row">
+          <button id="btn-face-mirror" class="vision-btn" title="Live Local AI Face Mirror (Webcam)">
+            <span>📷</span><span class="vision-label">Mirror</span>
+          </button>
+          <button id="btn-undo-look" class="icon-btn compact undo-btn" title="Undo to Previous Look (Ctrl+Z)" disabled>↩</button>
+          <button id="btn-randomize-top" class="rand-btn flex-1" title="Randomize Avatar Look (Press R)">
+            <span class="dice-icon">🎲</span><span class="rand-label">Randomize</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Conversation Transcript (fills sidebar height!) -->
+      <section id="transcript-panel" class="sidebar-transcript">
+        <div class="transcript-header">
+          <span>Conversation</span>
+          <button id="btn-clear-chat" class="text-btn">Clear</button>
+        </div>
+        <div id="chat-messages">
+          <div class="msg assistant">
+            <div class="msg-bubble" id="welcome-msg">Moi! Paina mikrofonipainiketta puhuaksesi kanssani tai kirjoita viesti alle. Voit myös testata ilmeitäni ja asetuksia oikealta.</div>
+          </div>
+        </div>
+        <div id="interim-bar" class="hidden">
+          <span class="pulse-dot"></span>
+          <span id="interim-text">Listening...</span>
+        </div>
+      </section>
+
+      <!-- Voice & Text Input Bar docked inside Left Sidebar -->
+      <div class="input-bar sidebar-input">
+        <button id="btn-mic" class="mic-btn" title="Start / Stop Voice Chat" aria-label="Voice chat">
+          <span class="mic-icon" id="mic-icon">🎙️</span>
+        </button>
+
+        <input id="input-text" type="text" placeholder="Puhu tai kirjoita viesti..." autocomplete="off" />
+
+        <button id="btn-interrupt" class="action-btn danger hidden" title="Interrupt speech">⏹</button>
+        <button id="btn-send" class="action-btn primary" title="Send message">➤</button>
+      </div>
+    </aside>
+
+    <!-- Collapsible Tabbed Cyberpunk Character Creator & Settings Drawer -->
+    <aside id="settings-drawer" class="glass closed">
+      <div class="drawer-header">
+        <h3>Avatar Studio</h3>
+        <div class="drawer-header-actions">
+          <button id="btn-randomize-char" class="mini-btn" title="Randomize Character">🎲</button>
+          <button id="btn-export-dna" class="mini-btn" title="Copy Character DNA JSON">💾</button>
+          <button id="btn-import-dna" class="mini-btn" title="Load Character DNA JSON">📥</button>
+          <button id="btn-close-settings" class="icon-btn">✕</button>
+        </div>
+      </div>
+
+      <!-- Modern 5-Tab Studio Bar -->
+      <nav class="drawer-tabs five-tabs" role="tablist" aria-label="Settings sections">
+        <button class="tab-btn active" role="tab" data-tab="style" aria-selected="true">✨ Style</button>
+        <button class="tab-btn" role="tab" data-tab="makeup" aria-selected="false">💄 Makeup</button>
+        <button class="tab-btn" role="tab" data-tab="details" aria-selected="false">⚡ Details</button>
+        <button class="tab-btn" role="tab" data-tab="face" aria-selected="false">🎭 Face</button>
+        <button class="tab-btn" role="tab" data-tab="ai" aria-selected="false">🎙️ AI</button>
+      </nav>
+
+      <div class="drawer-content">
+        <!-- TAB 1: STYLE (Archetypes, Hair, Skin Tone, Eyes & Heterochromia, Beard) -->
+        <div class="tab-panel active" data-panel="style">
+          <section class="card-section">
+            <h4>💡 Studio Lighting</h4>
+            <div class="chip-grid" id="lighting-chips">
+              <button class="chip active" data-lighting="rembrandt">🎬 Rembrandt</button>
+              <button class="chip" data-lighting="golden">🌅 Golden Hour</button>
+              <button class="chip" data-lighting="noir">🌙 Noir</button>
+              <button class="chip" data-lighting="daylight">☁️ Soft Window</button>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>🌍 Heritage / Regional Base</h4>
+            <div class="chip-grid" id="heritage-chips">
+              <button class="chip" data-heritage="nordic">Nordic / Finnish</button>
+              <button class="chip" data-heritage="mediterranean">Mediterranean</button>
+              <button class="chip" data-heritage="east_asian">East Asian</button>
+              <button class="chip" data-heritage="south_asian">South Asian</button>
+              <button class="chip" data-heritage="african">Sub-Saharan African</button>
+              <button class="chip" data-heritage="middle_eastern">Middle Eastern</button>
+              <button class="chip" data-heritage="latin_american">Latin American</button>
+            </div>
+            <label class="field inline-check" style="margin-top:8px">
+              <input id="chk-heritage-geo-only" type="checkbox" />
+              <span>Geometry only (keep current skin, hair &amp; eyes)</span>
+            </label>
+          </section>
+
+          <section class="card-section">
+            <h4>Quick Archetypes</h4>
+            <div class="chip-grid" id="archetype-chips">
+              <button class="chip" data-archetype="natural">Natural</button>
+              <button class="chip" data-archetype="netrunner">⚡ Netrunner</button>
+              <button class="chip" data-archetype="corpo_glam">💎 Corpo Glam</button>
+              <button class="chip" data-archetype="nomad">🔥 Nomad</button>
+              <button class="chip" data-archetype="cyber_elf">🌙 Cyber-Elf</button>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>Hair Style &amp; Color</h4>
+            <div class="chip-grid" id="hair-style-chips">
+              <button class="chip active" data-hair-style="long">Long Layered</button>
+              <button class="chip" data-hair-style="medium">Medium Bob</button>
+              <button class="chip" data-hair-style="short">Short Crop</button>
+              <button class="chip" data-hair-style="slick">Slick Back</button>
+              <button class="chip" data-hair-style="none">Bald</button>
+            </div>
+            <div class="swatch-row" id="hair-color-swatches">
+              <button class="swatch active" data-hair-color="chestnut" style="--sw:#7d4628" title="Chestnut"></button>
+              <button class="swatch" data-hair-color="dark_brown" style="--sw:#3b2316" title="Dark Brown"></button>
+              <button class="swatch" data-hair-color="black" style="--sw:#1a181b" title="Jet Black"></button>
+              <button class="swatch" data-hair-color="auburn" style="--sw:#b84a24" title="Auburn"></button>
+              <button class="swatch" data-hair-color="blonde" style="--sw:#ebd08c" title="Blonde"></button>
+              <button class="swatch" data-hair-color="silver" style="--sw:#d0d5de" title="Silver Gray"></button>
+            </div>
+            <div class="slider-list">
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Hair Volume</span><strong id="val-hair-volume">0.00</strong></div>
+                <input id="slider-hair-volume" type="range" min="-0.25" max="0.45" step="0.02" value="0" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Hair Length</span><strong id="val-hair-length">0.00</strong></div>
+                <input id="slider-hair-length" type="range" min="-0.30" max="0.45" step="0.02" value="0" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Hair Wave / Curl</span><strong id="val-hair-wave">0.15</strong></div>
+                <input id="slider-hair-wave" type="range" min="0" max="1" step="0.02" value="0.15" />
+              </div>
+            </div>
+            <select id="select-hair-style" class="sr-only">
+              <option value="long">Long Layered</option><option value="medium">Medium Bob</option>
+              <option value="short">Short Crop</option><option value="slick">Slick Back</option><option value="none">None / Bald</option>
+            </select>
+            <select id="select-hair-color" class="sr-only">
+              <option value="chestnut">Chestnut</option><option value="dark_brown">Dark Brown</option><option value="black">Jet Black</option>
+              <option value="auburn">Auburn</option><option value="blonde">Blonde</option><option value="silver">Silver Gray</option>
+            </select>
+          </section>
+
+          <section class="card-section">
+            <h4>Skin Tone</h4>
+            <div class="swatch-row" id="skin-tone-swatches">
+              <button class="swatch" data-skin-tone="fair" style="--sw:#f4d8cb" title="Fair Porcelain"></button>
+              <button class="swatch active" data-skin-tone="light_warm" style="--sw:#e4b99f" title="Light Warm"></button>
+              <button class="swatch" data-skin-tone="medium_olive" style="--sw:#c79c78" title="Medium Olive"></button>
+              <button class="swatch" data-skin-tone="tan_golden" style="--sw:#b8865e" title="Golden Tan"></button>
+              <button class="swatch" data-skin-tone="brown" style="--sw:#87583d" title="Rich Brown"></button>
+              <button class="swatch" data-skin-tone="deep_rich" style="--sw:#583625" title="Deep Espresso"></button>
+            </div>
+            <div class="slider-list" style="margin-top:8px">
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Subsurface Scattering (SSS)</span><strong id="val-skin-sss">0.82</strong></div>
+                <input id="slider-skin-sss" type="range" min="0" max="1.4" step="0.02" value="0.82" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Skin Texture &amp; Pores</span><strong id="val-skin-detail">1.00</strong></div>
+                <input id="slider-skin-detail" type="range" min="0" max="1.6" step="0.02" value="1.00" />
+              </div>
+            </div>
+            <select id="select-skin-tone" class="sr-only">
+              <option value="fair">Fair Porcelain</option><option value="light_warm" selected>Light Warm</option>
+              <option value="medium_olive">Medium Olive</option><option value="tan_golden">Golden Tan</option>
+              <option value="brown">Rich Brown</option><option value="deep_rich">Deep Espresso</option>
+            </select>
+          </section>
+
+          <section class="card-section">
+            <div class="section-row">
+              <h4>Eyes &amp; Cyber-Optics</h4>
+              <label class="mini-check"><input id="chk-heterochromia" type="checkbox" /> <span>Heterochromia</span></label>
+            </div>
+            <div class="swatch-row" id="eye-left-swatches">
+              <button class="swatch active" data-eye-left="hazel" style="--sw:#8f6b32" title="Hazel"></button>
+              <button class="swatch" data-eye-left="brown" style="--sw:#6b3e1f" title="Warm Brown"></button>
+              <button class="swatch" data-eye-left="blue" style="--sw:#3b86c4" title="Ice Blue"></button>
+              <button class="swatch" data-eye-left="green" style="--sw:#2f8a52" title="Emerald"></button>
+              <button class="swatch" data-eye-left="amber" style="--sw:#c98a22" title="Amber Gold"></button>
+              <button class="swatch" data-eye-left="gray" style="--sw:#7a8a9c" title="Storm Gray"></button>
+              <button class="swatch" data-eye-left="violet" style="--sw:#7c4cc8" title="Violet"></button>
+              <button class="swatch" data-eye-left="cyber_cyan" style="--sw:#1ee6ff" title="Cyber Cyan"></button>
+              <button class="swatch" data-eye-left="crimson" style="--sw:#c82236" title="Crimson"></button>
+            </div>
+            <div id="eye-right-wrap" class="hidden-row">
+              <span class="sub-label">Right Eye Color</span>
+              <div class="swatch-row" id="eye-right-swatches">
+                <button class="swatch active" data-eye-right="hazel" style="--sw:#8f6b32" title="Hazel"></button>
+                <button class="swatch" data-eye-right="brown" style="--sw:#6b3e1f" title="Warm Brown"></button>
+                <button class="swatch" data-eye-right="blue" style="--sw:#3b86c4" title="Ice Blue"></button>
+                <button class="swatch" data-eye-right="green" style="--sw:#2f8a52" title="Emerald"></button>
+                <button class="swatch" data-eye-right="amber" style="--sw:#c98a22" title="Amber Gold"></button>
+                <button class="swatch" data-eye-right="gray" style="--sw:#7a8a9c" title="Storm Gray"></button>
+                <button class="swatch" data-eye-right="violet" style="--sw:#7c4cc8" title="Violet"></button>
+                <button class="swatch" data-eye-right="cyber_cyan" style="--sw:#1ee6ff" title="Cyber Cyan"></button>
+                <button class="swatch" data-eye-right="crimson" style="--sw:#c82236" title="Crimson"></button>
+              </div>
+            </div>
+            <div class="slider-item">
+              <div class="slider-item-top"><span>Cyber-Optics Iris Ring</span><strong id="val-cyber-eye">0.00</strong></div>
+              <input id="slider-cyber-eye" type="range" min="0" max="1" step="0.05" value="0" />
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>Facial Hair</h4>
+            <div class="chip-grid" id="beard-style-chips">
+              <button class="chip active" data-beard-style="none">Clean Shaven</button>
+              <button class="chip" data-beard-style="stubble">Light Stubble</button>
+              <button class="chip" data-beard-style="goatee">Goatee</button>
+              <button class="chip" data-beard-style="full">Full Beard</button>
+            </div>
+            <select id="select-beard-style" class="sr-only">
+              <option value="none">None</option><option value="stubble">Light Stubble</option>
+              <option value="goatee">Goatee</option><option value="full">Full Beard</option>
+            </select>
+          </section>
+        </div>
+
+        <!-- TAB 2: MAKEUP STUDIO -->
+        <div class="tab-panel" data-panel="makeup">
+          <section class="card-section">
+            <div class="section-row">
+              <h4>Quick Looks</h4>
+              <button id="btn-clear-makeup" class="text-btn">Clear All</button>
+            </div>
+            <div class="chip-grid" id="makeup-preset-chips">
+              <button class="chip" data-makeup-preset="none">Natural</button>
+              <button class="chip active" data-makeup-preset="soft_glow">Soft Glow</button>
+              <button class="chip" data-makeup-preset="rose_glam">Rose Glam</button>
+              <button class="chip" data-makeup-preset="bold_red">Bold Red</button>
+              <button class="chip" data-makeup-preset="smoky_evening">Smoky</button>
+            </div>
+            <select id="select-makeup-preset" class="sr-only">
+              <option value="none">None</option><option value="soft_glow" selected>Soft Glow</option>
+              <option value="rose_glam">Rose Glam</option><option value="bold_red">Bold Red</option><option value="smoky_evening">Smoky</option>
+            </select>
+          </section>
+
+          <section class="card-section">
+            <h4>Lips &amp; Gloss</h4>
+            <div class="swatch-row" id="lip-shade-swatches">
+              <button class="swatch active" data-lip-shade="soft_rose" style="--sw:#c85564" title="Soft Rose"></button>
+              <button class="swatch" data-lip-shade="natural_nude" style="--sw:#b87066" title="Natural Nude"></button>
+              <button class="swatch" data-lip-shade="warm_coral" style="--sw:#d85542" title="Warm Coral"></button>
+              <button class="swatch" data-lip-shade="berry_mauve" style="--sw:#942f52" title="Berry Mauve"></button>
+              <button class="swatch" data-lip-shade="classic_red" style="--sw:#a61822" title="Classic Red"></button>
+              <button class="swatch" data-lip-shade="deep_plum" style="--sw:#621c34" title="Deep Plum"></button>
+            </div>
+            <select id="select-lip-shade" class="sr-only">
+              <option value="soft_rose" selected>Soft Rose</option><option value="natural_nude">Natural Nude</option>
+              <option value="warm_coral">Warm Coral</option><option value="berry_mauve">Berry Mauve</option>
+              <option value="classic_red">Classic Red</option><option value="deep_plum">Deep Plum</option>
+            </select>
+            <div class="slider-item">
+              <div class="slider-item-top"><span>Lipstick &amp; Gloss</span><strong id="val-mk-lip">0.42</strong></div>
+              <input id="slider-mk-lip" type="range" min="0" max="1" step="0.02" value="0.42" />
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>Cheek Blush</h4>
+            <div class="swatch-row" id="blush-shade-swatches">
+              <button class="swatch active" data-blush-shade="soft_peach" style="--sw:#d96858" title="Soft Peach"></button>
+              <button class="swatch" data-blush-shade="rosy_pink" style="--sw:#d4506a" title="Rosy Pink"></button>
+              <button class="swatch" data-blush-shade="berry_flush" style="--sw:#a83854" title="Berry Flush"></button>
+              <button class="swatch" data-blush-shade="terracotta" style="--sw:#ba5a42" title="Warm Terracotta"></button>
+            </div>
+            <div class="slider-item">
+              <div class="slider-item-top"><span>Blush Intensity</span><strong id="val-mk-blush">0.36</strong></div>
+              <input id="slider-mk-blush" type="range" min="0" max="1" step="0.02" value="0.36" />
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>Eyeshadow &amp; Liner</h4>
+            <div class="swatch-row" id="shadow-shade-swatches">
+              <button class="swatch active" data-shadow-shade="warm_bronze" style="--sw:#7c4c34" title="Warm Bronze"></button>
+              <button class="swatch" data-shadow-shade="rose_plum" style="--sw:#6c354c" title="Rose Plum"></button>
+              <button class="swatch" data-shadow-shade="smoky_slate" style="--sw:#2a2630" title="Smoky Slate"></button>
+              <button class="swatch" data-shadow-shade="champagne" style="--sw:#a87c52" title="Champagne Gold"></button>
+              <button class="swatch" data-shadow-shade="emerald" style="--sw:#285648" title="Emerald Moss"></button>
+              <button class="swatch" data-shadow-shade="midnight" style="--sw:#24345c" title="Midnight Navy"></button>
+            </div>
+            <div class="slider-list">
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Eyeshadow</span><strong id="val-mk-shadow">0.38</strong></div>
+                <input id="slider-mk-shadow" type="range" min="0" max="1" step="0.02" value="0.38" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Winged Eyeliner</span><strong id="val-mk-liner">0.42</strong></div>
+                <input id="slider-mk-liner" type="range" min="0" max="1" step="0.02" value="0.42" />
+              </div>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>Mascara &amp; Lashes</h4>
+            <div class="swatch-row" id="mascara-shade-swatches">
+              <button class="swatch active" data-mascara-shade="jet_black" style="--sw:#101014" title="Jet Black"></button>
+              <button class="swatch" data-mascara-shade="soft_espresso" style="--sw:#3b2418" title="Soft Espresso"></button>
+              <button class="swatch" data-mascara-shade="midnight_blue" style="--sw:#18346e" title="Midnight Blue"></button>
+              <button class="swatch" data-mascara-shade="burgundy_plum" style="--sw:#5c1a30" title="Burgundy Plum"></button>
+              <button class="swatch" data-mascara-shade="emerald_lash" style="--sw:#184e3c" title="Emerald Lash"></button>
+            </div>
+            <div class="slider-list">
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Mascara Volume &amp; Tint</span><strong id="val-mk-mascara">0.48</strong></div>
+                <input id="slider-mk-mascara" type="range" min="0" max="1" step="0.02" value="0.48" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Lash Length &amp; Curl</span><strong id="val-mk-lashlen">0.35</strong></div>
+                <input id="slider-mk-lashlen" type="range" min="0" max="1" step="0.02" value="0.35" />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- TAB 3: CYBERPUNK DETAILS (Freckles, Moles, Scars, Tattoos, Cyberware!) -->
+        <div class="tab-panel" data-panel="details">
+          <section class="card-section">
+            <div class="section-row">
+              <h4>Freckles &amp; Marks</h4>
+              <button id="btn-clear-details" class="text-btn">Clear All</button>
+            </div>
+            <div class="slider-item">
+              <div class="slider-item-top"><span>Freckles</span><strong id="val-det-freckles">0.12</strong></div>
+              <input id="slider-det-freckles" type="range" min="0" max="1" step="0.02" value="0.12" />
+            </div>
+            <div class="chip-grid" id="marks-chips">
+              <button class="chip active" data-marks="none">No Marks</button>
+              <button class="chip" data-marks="beauty">Beauty Marks</button>
+              <button class="chip" data-marks="moles">Moles</button>
+              <button class="chip" data-marks="both">Both</button>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>Facial Scars (3D Normal Relief)</h4>
+            <div class="chip-grid" id="scar-chips">
+              <button class="chip active" data-scar="none">None</button>
+              <button class="chip" data-scar="brow_slash">Brow Slash</button>
+              <button class="chip" data-scar="cheek_duel">Cheek Scar</button>
+              <button class="chip" data-scar="nose_chin">Nose &amp; Chin</button>
+            </div>
+            <div class="slider-list">
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Scar Depth &amp; Visibility</span><strong id="val-det-scar-int">0.72</strong></div>
+                <input id="slider-det-scar-int" type="range" min="0" max="1" step="0.02" value="0.72" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-item-top"><span>Healed ↔ Fresh</span><strong id="val-det-scar-fresh">0.35</strong></div>
+                <input id="slider-det-scar-fresh" type="range" min="0" max="1" step="0.02" value="0.35" />
+              </div>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>Facial Tattoos</h4>
+            <div class="chip-grid" id="tattoo-chips">
+              <button class="chip active" data-tattoo="none">None</button>
+              <button class="chip" data-tattoo="cyber_geo">Cyber Lines</button>
+              <button class="chip" data-tattoo="tribal">Tribal</button>
+              <button class="chip" data-tattoo="star_neck">Star &amp; Collar</button>
+            </div>
+            <div class="swatch-row" id="tattoo-color-swatches">
+              <button class="swatch active" data-tattoo-color="ink_black" style="--sw:#181d22" title="Charcoal Ink"></button>
+              <button class="swatch" data-tattoo-color="ink_navy" style="--sw:#1b2d44" title="Midnight Navy"></button>
+              <button class="swatch" data-tattoo-color="ink_red" style="--sw:#7e1d26" title="Crimson Ink"></button>
+              <button class="swatch" data-tattoo-color="ink_white" style="--sw:#d8d6d0" title="White Ink"></button>
+              <button class="swatch" data-tattoo-color="ink_gold" style="--sw:#b88c3a" title="Metallic Gold"></button>
+            </div>
+            <div class="slider-item">
+              <div class="slider-item-top"><span>Ink Opacity</span><strong id="val-det-tat-op">0.78</strong></div>
+              <input id="slider-det-tat-op" type="range" min="0" max="1" step="0.02" value="0.78" />
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>⚡ Cyberware Implants</h4>
+            <div class="chip-grid" id="cyber-chips">
+              <button class="chip active" data-cyber="none">None</button>
+              <button class="chip" data-cyber="v_seams">V-Style Seams</button>
+              <button class="chip" data-cyber="neural_port">Neural Port</button>
+              <button class="chip" data-cyber="mantis_trim">Mantis Trim</button>
+            </div>
+            <span class="sub-label">Metal Finish</span>
+            <div class="swatch-row" id="cyber-metal-swatches">
+              <button class="swatch active" data-cyber-metal="chrome" style="--sw:#c8d0dc" title="Brushed Chrome"></button>
+              <button class="swatch" data-cyber-metal="gold" style="--sw:#d8b058" title="Cyber Gold"></button>
+              <button class="swatch" data-cyber-metal="titanium" style="--sw:#2c3038" title="Black Titanium"></button>
+              <button class="swatch" data-cyber-metal="copper" style="--sw:#b86b42" title="Copper"></button>
+            </div>
+            <span class="sub-label">Neon Emissive Accent</span>
+            <div class="swatch-row" id="cyber-neon-swatches">
+              <button class="swatch active" data-cyber-neon="none" style="--sw:#222831" title="No Glow"></button>
+              <button class="swatch" data-cyber-neon="cyan" style="--sw:#00e5ff" title="Cyber Cyan"></button>
+              <button class="swatch" data-cyber-neon="magenta" style="--sw:#ff2a9d" title="Neon Magenta"></button>
+              <button class="swatch" data-cyber-neon="lime" style="--sw:#88ff2a" title="Acid Lime"></button>
+              <button class="swatch" data-cyber-neon="amber" style="--sw:#ffa21a" title="Amber"></button>
+              <button class="swatch" data-cyber-neon="crimson" style="--sw:#ff2442" title="Crimson"></button>
+            </div>
+            <div class="slider-item">
+              <div class="slider-item-top"><span>Neon Glow Intensity</span><strong id="val-det-cy-glow">0.75</strong></div>
+              <input id="slider-det-cy-glow" type="range" min="0" max="1" step="0.02" value="0.75" />
+            </div>
+          </section>
+        </div>
+
+        <!-- TAB 4: FACE MORPHS -->
+        <div class="tab-panel" data-panel="face">
+          <section class="card-section">
+            <div class="section-row">
+              <h4>3D Facial Structure</h4>
+              <button id="btn-reset-morphs" class="text-btn">Reset All</button>
+            </div>
+            <div id="appearance-sliders" class="slider-list"></div>
+          </section>
+        </div>
+
+        <!-- TAB 5: AI & VOICE -->
+        <div class="tab-panel" data-panel="ai">
+          <!-- Strata Connection -->
+          <section class="card-section">
+            <h4>Strata Inference Backend</h4>
+            <label class="field">
+              <span>Host URL</span>
+              <div class="row">
+                <input id="input-strata-url" type="text" value="http://192.168.1.36:47832" placeholder="http://192.168.1.36:47832" />
+                <button id="btn-connect-strata" class="small-btn">Connect</button>
+              </div>
+            </label>
+            <label class="field">
+              <span>API Key (optional, if Strata LAN auth is enabled)</span>
+              <input id="input-api-key" type="password" placeholder="Optional Bearer token" autocomplete="off" />
+            </label>
+            <div class="row two-col">
+              <label class="field">
+                <span>Model</span>
+                <select id="select-model">
+                  <option value="iq3_s">iq3_s (Qwen3.8-Flash-Next)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Reasoning Effort</span>
+                <select id="select-reasoning">
+                  <option value="none" selected>None (Fastest)</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </label>
+            </div>
+            <label class="field inline-check">
+              <input id="chk-use-proxy" type="checkbox" checked />
+              <span>Use local proxy (<code>/api/strata</code>, avoids CORS)</span>
+            </label>
+            <label class="field">
+              <span>System Prompt</span>
+              <textarea id="input-system-prompt" rows="3">Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja, joka toimii paikallisesti Stratalla. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).</textarea>
+            </label>
+          </section>
+
+          <!-- Voice & Full-Duplex Speech -->
+          <section class="card-section">
+            <h4>Voice &amp; Speech</h4>
+            <label class="field">
+              <span>TTS Voice</span>
+              <select id="select-voice"></select>
+            </label>
+            <div class="row two-col">
+              <label class="field">
+                <span>Rate <strong id="val-rate">1.02</strong></span>
+                <input id="slider-rate" type="range" min="0.7" max="1.4" step="0.02" value="1.02" />
+              </label>
+              <label class="field">
+                <span>Pitch <strong id="val-pitch">1.05</strong></span>
+                <input id="slider-pitch" type="range" min="0.7" max="1.35" step="0.02" value="1.05" />
+              </label>
+            </div>
+            <label class="field">
+              <span>Recognition Language</span>
+              <select id="select-lang">
+                <option value="fi-FI" selected>Finnish (fi-FI)</option>
+                <option value="en-US">English (US)</option>
+                <option value="en-GB">English (UK)</option>
+                <option value="sv-SE">Swedish (sv-SE)</option>
+                <option value="de-DE">German (de-DE)</option>
+                <option value="zh-CN">Chinese (zh-CN)</option>
+              </select>
+            </label>
+            <label class="field inline-check">
+              <input id="chk-continuous" type="checkbox" checked />
+              <span>Continuous hands-free conversation loop</span>
+            </label>
+            <label class="field inline-check">
+              <input id="chk-local-audio-tts" type="checkbox" checked />
+              <span>Local Audio TTS + Real-Time FFT Lip-Sync</span>
+            </label>
+            <label class="field inline-check">
+              <input id="chk-neural-tts" type="checkbox" checked />
+              <span>Supertonic 3 Neural TTS (in-browser, FI + EN)</span>
+            </label>
+            <label class="field">
+              <span>Neural Voice <strong id="val-neural-status">Off</strong></span>
+              <select id="select-neural-voice">
+                <option value="" selected>Auto (match avatar)</option>
+              </select>
+            </label>
+          </section>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT SIDEBAR: Avatar Studio Launch + Organized Expressions & Human Gestures -->
+    <aside id="right-sidebar" class="sidebar right-sidebar glass" aria-label="Expressions and gestures sidebar">
+      <header class="rail-header">
+        <button id="btn-toggle-settings" class="studio-launch-btn" title="Open Avatar Studio & Settings">
+          <span>⚙️</span><span>Avatar Studio</span>
+        </button>
+        <button id="btn-collapse-right" class="icon-btn compact" title="Hide Actions Sidebar">◨</button>
+      </header>
+
+      <div class="rail-scroll" id="expression-pills">
+        <div class="rail-section">
+          <div class="rail-title">Live &amp; Demos</div>
+          <div class="pill-grid one-col">
+            <button class="pill accent" data-demo="vision" id="pill-face-mirror">📷 Face Mirror</button>
+            <button class="pill accent" data-demo="talk">🗣️ Talk Demo</button>
+            <button class="pill accent" data-demo="reel">🎬 Expression Reel</button>
+          </div>
+        </div>
+
+        <div class="rail-section">
+          <div class="rail-title">Smiles &amp; Expressions</div>
+          <div class="pill-grid">
+            <button class="pill" data-demo="neutral">😌 Neutral</button>
+            <button class="pill" data-demo="smileSoft">🙂 Soft Smile</button>
+            <button class="pill" data-demo="happy">😊 Warm Smile</button>
+            <button class="pill" data-demo="smileBeam">😁 Big Grin</button>
+            <button class="pill" data-demo="smirk">😏 Coy Smirk</button>
+            <button class="pill" data-demo="smileShy">😅 Shy Smile</button>
+            <button class="pill" data-demo="laugh">😄 Laugh</button>
+            <button class="pill" data-demo="wink">😉 Wink</button>
+            <button class="pill" data-demo="surprised">😮 Surprised</button>
+            <button class="pill" data-demo="curious">🤔 Curious</button>
+            <button class="pill" data-demo="thinking">💭 Thinking</button>
+            <button class="pill" data-demo="skeptical">🤨 Skeptical</button>
+            <button class="pill" data-demo="sad">😢 Sad</button>
+            <button class="pill" data-demo="angry">😠 Serious</button>
+            <button class="pill" data-demo="kiss">😘 Kiss</button>
+            <button class="pill" data-demo="cheekPuff">😤 Puff</button>
+          </div>
+        </div>
+
+        <div class="rail-section">
+          <div class="rail-title">Human Gestures</div>
+          <div class="pill-grid">
+            <button class="pill" data-demo="tongueOut">😜 Tongue</button>
+            <button class="pill" data-demo="scare">👹 Scare</button>
+            <button class="pill" data-demo="yawn">🥱 Yawn</button>
+            <button class="pill" data-demo="cough">😷 Cough</button>
+            <button class="pill" data-demo="whistle">😗 Whistle</button>
+            <button class="pill" data-demo="sneeze">🤧 Sneeze</button>
+            <button class="pill" data-demo="throatClear">🗣️ Ahem</button>
+            <button class="pill" data-demo="sigh">😮‍💨 Sigh</button>
+            <button class="pill" data-demo="gasp">😱 Gasp</button>
+            <button class="pill" data-demo="eyeRoll">🙄 Eye Roll</button>
+            <button class="pill" data-demo="nodYes">👍 Nod</button>
+            <button class="pill" data-demo="shakeNo">👎 Shake</button>
+            <button class="pill" data-demo="sleep">😴 Nap</button>
+            <button class="pill" data-demo="blink">👁️ Blink</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="./app.js?v=vision23"></script>
+</body>
+</html>

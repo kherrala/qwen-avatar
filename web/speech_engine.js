@@ -1,0 +1,464 @@
+/**
+ * Browser Speech Recognition (Web Speech API) + Sentence-Queued TTS Engine
+ * with word-boundary lip-sync callbacks and full-duplex barge-in interrupt.
+ */
+export class SpeechEngine {
+  constructor({ onInterim, onFinal, onListenChange, onSpeakStart, onSpeakWord, onAudioFrame, onSpeakEnd, onError }) {
+    this.onInterim = onInterim || (() => {});
+    this.onFinal = onFinal || (() => {});
+    this.onListenChange = onListenChange || (() => {});
+    this.onSpeakStart = onSpeakStart || (() => {});
+    this.onSpeakWord = onSpeakWord || (() => {});
+    this.onAudioFrame = onAudioFrame || (() => {});
+    this.onSpeakEnd = onSpeakEnd || (() => {});
+    this.onError = onError || (() => {});
+
+    this.lang = "fi-FI";
+    this.gender = "feminine";
+    this.rate = 1.00;
+    this.pitch = 1.02;
+    this.voiceURI = "";
+    this.continuous = true;
+    this.useLocalAudioTts = false; // Enabled automatically when /api/config reports localTtsAvailable!
+
+    // In-browser neural TTS (SupertonicTTS); preferred over /api/tts and Web Speech once its model is ready
+    this.neuralTts = null;
+    this.useNeuralTts = false;
+    this.neuralVoice = ""; // "" = auto-pick from avatar gender
+
+    this.isListening = false;
+    this.wantListening = false;
+    this.isSpeaking = false;
+    this.ttsQueue = [];
+
+    // Web Audio API real-time FFT analyzer for frame-exact audio-driven lip-sync
+    this.audioCtx = null;
+    this.activeSource = null;
+    this.analyser = null;
+    this.audioRaf = null;
+    this.audioAbort = null;
+
+    this._initRecognition();
+  }
+
+  _initRecognition() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      this.recognition = null;
+      return;
+    }
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.lang = this.lang;
+
+    rec.onstart = () => {
+      this.isListening = true;
+      this.onListenChange(true);
+    };
+
+    rec.onresult = (event) => {
+      let interim = "";
+      let finalChunk = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const transcript = res[0]?.transcript || "";
+        if (res.isFinal) {
+          finalChunk += transcript;
+        } else {
+          interim += transcript;
+        }
+      }
+
+      // Full-duplex barge-in: if user starts speaking while avatar is talking, interrupt TTS!
+      if ((interim.trim().length > 2 || finalChunk.trim().length > 0) && this.isSpeaking) {
+        this.cancelSpeech();
+      }
+
+      if (interim.trim()) {
+        this.onInterim(interim.trim());
+      }
+      if (finalChunk.trim()) {
+        this.onInterim("");
+        this.onFinal(finalChunk.trim());
+      }
+    };
+
+    rec.onerror = (event) => {
+      if (event.error === "no-speech" || event.error === "aborted") return;
+      if (event.error === "language-not-supported") {
+        this.onError(`Browser speech recognition does not support "${this.lang}" here (try Chrome/Edge, or enable Finnish Dictation in macOS Settings, or use text chat).`);
+        this.wantListening = false;
+        return;
+      }
+      this.onError(`Speech recognition error (${event.error}) for ${this.lang}`);
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        this.wantListening = false;
+      }
+    };
+
+    rec.onend = () => {
+      this.isListening = false;
+      this.onListenChange(false);
+      // Auto-rearm in continuous hands-free mode when not speaking
+      if (this.wantListening && this.continuous && !this.isSpeaking) {
+        setTimeout(() => {
+          if (this.wantListening && !this.isListening && !this.isSpeaking) {
+            this._safeStartRecognition();
+          }
+        }, 280);
+      }
+    };
+
+    this.recognition = rec;
+  }
+
+  isRecognitionSupported() {
+    return Boolean(this.recognition);
+  }
+
+  _safeStartRecognition() {
+    if (!this.recognition || this.isListening) return;
+    try {
+      this.recognition.lang = this.lang;
+      this.recognition.start();
+    } catch (_) {
+      // Already starting
+    }
+  }
+
+  startListening() {
+    if (!this.recognition) {
+      this.onError("Browser SpeechRecognition is unavailable here (use Chrome/Edge/Safari or type below).");
+      return false;
+    }
+    this.wantListening = true;
+    this.cancelSpeech();
+    this._safeStartRecognition();
+    return true;
+  }
+
+  stopListening() {
+    this.wantListening = false;
+    if (this.recognition && this.isListening) {
+      try { this.recognition.stop(); } catch (_) {}
+    }
+  }
+
+  setLanguage(lang) {
+    this.lang = lang || "en-US";
+    if (this.recognition) {
+      this.recognition.lang = this.lang;
+      if (this.isListening) {
+        // Restart cleanly so the new language takes effect immediately!
+        try { this.recognition.stop(); } catch (_) {}
+      }
+    }
+  }
+
+  toggleListening() {
+    if (this.wantListening || this.isListening) {
+      this.stopListening();
+      return false;
+    }
+    return this.startListening();
+  }
+
+  getVoices() {
+    return window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  }
+
+  pickBestVoice(preferFeminine = true) {
+    const voices = this.getVoices();
+    if (!voices.length) return null;
+    const langPrefix = this.lang.split("-")[0].toLowerCase();
+    const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
+    const pool = matching.length ? matching : voices;
+
+    // For Finnish, always prioritize the Satu voice (Premium / Enhanced / standard Satu)!
+    if (langPrefix === "fi") {
+      const satuHints = ["satu (premium)", "satu (enhanced)", "satu", "suomi", "finnish"];
+      for (const h of satuHints) {
+        const hit = pool.find((v) => v.name.toLowerCase().includes(h));
+        if (hit) return hit;
+      }
+      // Also search full voice list in case voice.lang differs slightly
+      const anySatu = voices.find((v) => v.name.toLowerCase().includes("satu"));
+      if (anySatu) return anySatu;
+      return pool[0];
+    }
+
+    const femHints = ["samantha", "ava", "allison", "victoria", "karen", "aria", "jenny", "google us english", "female", "zira"];
+    const mascHints = ["alex", "daniel", "tom", "aaron", "guy", "davis", "male", "david", "google uk english male"];
+    const hints = preferFeminine ? femHints : mascHints;
+
+    for (const h of hints) {
+      const hit = pool.find((v) => v.name.toLowerCase().includes(h));
+      if (hit) return hit;
+    }
+    return pool[0];
+  }
+
+  _ensureAudioCtx() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!this.audioCtx) this.audioCtx = new AudioCtx();
+    return this.audioCtx;
+  }
+
+  _prefetchLocalAudio(sentence, signal) {
+    // Start synthesizing & decoding WAV immediately on enqueue so playback starts with zero queue gap!
+    return (async () => {
+      const resp = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: sentence,
+          lang: this.lang,
+          gender: this.gender,
+          rate: this.rate,
+        }),
+        signal,
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const arrBuf = await resp.arrayBuffer();
+      if (signal.aborted) return null;
+      const ctx = this._ensureAudioCtx();
+      return await ctx.decodeAudioData(arrBuf);
+    })();
+  }
+
+  // Supertonic language code for the active language, or null when neural TTS can't speak right now
+  _neuralLang() {
+    const tts = this.neuralTts;
+    return tts && this.useNeuralTts && tts.ready ? tts.langCode(this.lang) : null;
+  }
+
+  _prefetchNeuralAudio(sentence, lang, signal) {
+    // In-browser neural synthesis also starts on enqueue, so upcoming sentences render while the current one plays
+    return (async () => {
+      const voice = this.neuralVoice || (this.gender === "masculine" ? "M1" : "F1");
+      try {
+        const { samples, sampleRate } = await this.neuralTts.synthesize(sentence, { lang, voice, speed: this.rate });
+        if (signal.aborted) return null;
+        const audioBuf = this._ensureAudioCtx().createBuffer(1, samples.length, sampleRate);
+        audioBuf.copyToChannel(samples, 0);
+        return audioBuf;
+      } catch (err) {
+        if (signal.aborted) return null;
+        // Neural synthesis failed: drop back to the system voices for this sentence
+        if (!this.useLocalAudioTts) throw err;
+        return this._prefetchLocalAudio(sentence, signal);
+      }
+    })();
+  }
+
+  enqueueSpeech(text) {
+    const cleaned = (text || "")
+      .replace(/[*_`#~]+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return;
+    const neuralLang = this._neuralLang();
+    if (!neuralLang && !this.useLocalAudioTts && !window.speechSynthesis) return;
+
+    const ac = new AbortController();
+    let audioPromise = null;
+    if (neuralLang) audioPromise = this._prefetchNeuralAudio(cleaned, neuralLang, ac.signal);
+    else if (this.useLocalAudioTts) audioPromise = this._prefetchLocalAudio(cleaned, ac.signal);
+    const item = {
+      text: cleaned,
+      abort: ac,
+      audioPromise,
+    };
+    this.ttsQueue.push(item);
+    if (!this.isSpeaking) {
+      this._pumpSpeechQueue();
+    }
+  }
+
+  _pumpSpeechQueue() {
+    if (!this.ttsQueue.length) {
+      this.isSpeaking = false;
+      this.onSpeakEnd();
+      // Resume hands-free listening cleanly after speaking finishes!
+      if (this.wantListening && this.continuous) {
+        setTimeout(() => {
+          if (this.wantListening && !this.isListening && !this.isSpeaking) {
+            this._safeStartRecognition();
+          }
+        }, 320);
+      }
+      return;
+    }
+
+    // Pause browser mic briefly during TTS playback to prevent acoustic self-echo on speakers
+    // (User can still tap Interrupt or Mic button anytime for barge-in!)
+    if (this.recognition && this.isListening) {
+      try { this.recognition.stop(); } catch (_) {}
+    }
+
+    const item = this.ttsQueue.shift();
+
+    // Prefer prefetched audio (neural or local WAV TTS) + real-time 60 FPS WebAudio FFT lip-sync when enabled!
+    if (item.audioPromise || this.useLocalAudioTts) {
+      this._speakViaLocalAudio(item);
+      return;
+    }
+
+    this._speakViaBrowserTTS(item.text);
+  }
+
+  async _speakViaLocalAudio(item) {
+    this.isSpeaking = true;
+    const sentence = item.text;
+    const ac = item.abort || new AbortController();
+    this.audioAbort = ac;
+
+    try {
+      const audioBuf = await (item.audioPromise || this._prefetchLocalAudio(sentence, ac.signal));
+      if (!audioBuf || ac.signal.aborted) return;
+
+      const ctx = this._ensureAudioCtx();
+      if (ctx.state === "suspended") await ctx.resume();
+      if (ac.signal.aborted) return;
+
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.78;
+      src.connect(analyser);
+      analyser.connect(ctx.destination);
+      this.activeSource = src;
+      this.analyser = analyser;
+
+      const freqData = new Uint8Array(analyser.frequencyBinCount);
+      const timeData = new Uint8Array(analyser.fftSize);
+      const binHz = ctx.sampleRate / analyser.fftSize;
+
+      this.onSpeakStart(sentence, this.rate);
+      // Pair exact audio FFT volume/formants with soft phoneme cadence
+      this.onSpeakWord(null, sentence, this.rate);
+
+      const pumpFFT = () => {
+        if (!this.activeSource || this.activeSource !== src) return;
+        analyser.getByteTimeDomainData(timeData);
+        analyser.getByteFrequencyData(freqData);
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const v = (timeData[i] - 128) / 128;
+          sumSq += v * v;
+        }
+        const rms = Math.sqrt(sumSq / timeData.length);
+        const bandAvg = (hz0, hz1) => {
+          const i0 = Math.max(0, Math.floor(hz0 / binHz));
+          const i1 = Math.min(freqData.length - 1, Math.ceil(hz1 / binHz));
+          let s = 0, n = 0;
+          for (let i = i0; i <= i1; i++) { s += freqData[i] / 255; n++; }
+          return n > 0 ? s / n : 0;
+        };
+        this.onAudioFrame({
+          active: true,
+          rms,
+          low: bandAvg(180, 700),
+          mid: bandAvg(700, 2200),
+          high: bandAvg(3200, 7500),
+        });
+        this.audioRaf = requestAnimationFrame(pumpFFT);
+      };
+
+      src.onended = () => {
+        if (this.activeSource === src) {
+          this.activeSource = null;
+          if (this.audioRaf) { cancelAnimationFrame(this.audioRaf); this.audioRaf = null; }
+          this.onAudioFrame({ active: false });
+          if (this.isSpeaking) this._pumpSpeechQueue();
+        }
+      };
+
+      src.start(0);
+      pumpFFT();
+    } catch (err) {
+      if (ac.signal.aborted) return;
+      // Seamless automatic fallback to browser Web Speech TTS!
+      this.onAudioFrame({ active: false });
+      this._speakViaBrowserTTS(sentence);
+    }
+  }
+
+  _speakViaBrowserTTS(sentence) {
+    const utt = new SpeechSynthesisUtterance(sentence);
+    utt.lang = this.lang;
+    utt.rate = this.rate;
+    utt.pitch = this.pitch;
+
+    const voices = this.getVoices();
+    const chosen = voices.find((v) => v.voiceURI === this.voiceURI) || this.pickBestVoice(this.gender !== "masculine");
+    if (chosen) utt.voice = chosen;
+
+    let sawBoundary = false;
+
+    utt.onstart = () => {
+      this.isSpeaking = true;
+      this.onSpeakStart(sentence, this.rate);
+      // Fallback cadence lip-sync if browser/OS voice doesn't emit onboundary within 240ms
+      setTimeout(() => {
+        if (this.isSpeaking && !sawBoundary) {
+          this.onSpeakWord(null, sentence, this.rate);
+        }
+      }, 240);
+    };
+
+    utt.onboundary = (ev) => {
+      if (ev.name === "word" || ev.charIndex !== undefined) {
+        sawBoundary = true;
+        const rest = sentence.slice(ev.charIndex || 0);
+        const match = rest.match(/^[\w'äöåü-]+/i);
+        if (match) {
+          const w = match[0];
+          const estDur = Math.max(0.14, (0.075 * w.length + 0.05) / Math.max(this.rate, 0.5));
+          this.onSpeakWord(w, null, estDur);
+        }
+      }
+    };
+
+    utt.onend = () => {
+      this._pumpSpeechQueue();
+    };
+
+    utt.onerror = () => {
+      this._pumpSpeechQueue();
+    };
+
+    window.speechSynthesis.speak(utt);
+  }
+
+  cancelSpeech() {
+    for (const item of this.ttsQueue) {
+      if (item && item.abort) {
+        try { item.abort.abort(); } catch (_) {}
+      }
+    }
+    this.ttsQueue = [];
+    this.isSpeaking = false;
+    if (this.neuralTts) this.neuralTts.cancelAll();
+    if (this.audioAbort) {
+      try { this.audioAbort.abort(); } catch (_) {}
+      this.audioAbort = null;
+    }
+    if (this.activeSource) {
+      try { this.activeSource.stop(); } catch (_) {}
+      this.activeSource = null;
+    }
+    if (this.audioRaf) {
+      cancelAnimationFrame(this.audioRaf);
+      this.audioRaf = null;
+    }
+    this.onAudioFrame({ active: false });
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    this.onSpeakEnd();
+  }
+}

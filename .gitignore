@@ -1,0 +1,14 @@
+# Large ONNX model weights (exceed GitHub 100 MB file limit)
+assets/supertonic3/onnx/*.onnx
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Python
+__pycache__/
+*.py[cod]
+
+# IDE / OS
+.idea/
+.DS_Store
