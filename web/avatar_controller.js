@@ -322,7 +322,6 @@ export class AvatarController {
     this.makeup = { ...MAKEUP_PRESETS.soft_glow };
     this.details = {
       freckles: 0.12,
-      marks: "none",          // none | beauty | moles | both
       scar: "none",           // none | brow_slash | cheek_duel | nose_chin
       scarIntensity: 0.72,
       scarFreshness: 0.35,    // 0 = healed pale, 1 = fresh pinkish-red
@@ -365,7 +364,6 @@ export class AvatarController {
       },
       details: {
         freckles: this.details.freckles,
-        markWeights: new THREE.Vector2(0, 0),
         scarWeights: new THREE.Vector3(0, 0, 0),
         scarIntensity: this.details.scarIntensity,
         scarFreshness: this.details.scarFreshness,
@@ -1861,7 +1859,7 @@ export class AvatarController {
             obj.material = m;
           }
         }
-        // Inject AAA Multi-Layer Cyberpunk Skin Shader (Makeup, Freckles, Moles, Scars+Normals, Tattoos, Cyberware+Metal+Neon, Wrinkles!)
+        // Inject AAA Multi-Layer Cyberpunk Skin Shader (Makeup, Freckles, Scars+Normals, Tattoos, Cyberware+Metal+Neon, Wrinkles!)
         if (obj.name.includes("Avatar_Head") || obj.name.includes("Avatar_Ear")) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           mats.forEach((m) => {
@@ -1901,7 +1899,6 @@ export class AvatarController {
               };
               const detU = {
                 uFreckles:          { value: this.details.freckles },
-                uMarkWeights:       { value: new THREE.Vector2(0, 0) },
                 uScarWeights:       { value: new THREE.Vector3(0, 0, 0) },
                 uScarIntensity:     { value: this.details.scarIntensity },
                 uScarFreshness:     { value: this.details.scarFreshness },
@@ -1924,7 +1921,7 @@ export class AvatarController {
               this.skinAgeUniforms.push(uAge);
               this.skinMakeupUniforms.push(mkU);
               this.skinDetailUniforms.push(detU);
-              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v18";
+              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v19";
               m.onBeforeCompile = (shader) => {
                 shader.uniforms.uAge = uAge;
                 shader.uniforms.uWrinkleMap   = { value: this.wrinkleTex };
@@ -2025,7 +2022,6 @@ export class AvatarController {
                      uniform vec3 uLinerColor;
                      uniform float uLinerAmount;
                      uniform float uFreckles;
-                     uniform vec2 uMarkWeights;
                      uniform vec3 uScarWeights;
                      uniform float uScarIntensity;
                      uniform float uScarFreshness;
@@ -2133,16 +2129,11 @@ export class AvatarController {
                          diffuseColor.rgb *= aoRGB;
                        }
 
-                       // 1. Natural Skin Details: Freckles, Beauty Marks & Moles
+                       // 1. Natural Skin Details: Freckles
                        vec3 detM = texture2D(uDetailsMap, vMapUv).rgb;
                        if (uFreckles > 0.01 && detM.r > 0.01) {
                          vec3 frCol = diffuseColor.rgb * vec3(0.46, 0.30, 0.20);
                          diffuseColor.rgb = mix(diffuseColor.rgb, frCol, clamp(detM.r * uFreckles * 0.72, 0.0, 0.78));
-                       }
-                       float moleM = clamp(detM.g * uMarkWeights.x + detM.b * uMarkWeights.y, 0.0, 1.0);
-                       if (moleM > 0.01) {
-                         vec3 moleCol = diffuseColor.rgb * vec3(0.18, 0.11, 0.08);
-                         diffuseColor.rgb = mix(diffuseColor.rgb, moleCol, clamp(moleM * 0.88, 0.0, 0.90));
                        }
 
                        // 2. Real-Time Makeup (Blush, Eyeshadow, Winged Eyeliner, Lipstick)
@@ -2706,7 +2697,7 @@ export class AvatarController {
     }
   }
 
-  // --- Live Cyberpunk Skin Details (Freckles, Moles, Scars, Tattoos, Cyberware) ---
+  // --- Live Cyberpunk Skin Details (Freckles, Scars, Tattoos, Cyberware) ---
   setDetailParam(key, value, instant = false) {
     if (key in this.details) {
       this.details[key] = typeof value === "number" ? THREE.MathUtils.clamp(value, 0, 1) : value;
@@ -2716,8 +2707,6 @@ export class AvatarController {
 
   _syncDetailUniforms(instant = false) {
     const d = this.details;
-    const mBeauty = (d.marks === "beauty" || d.marks === "both") ? 1 : 0;
-    const mMoles  = (d.marks === "moles"  || d.marks === "both") ? 1 : 0;
     const scR = d.scar === "brow_slash" ? 1 : 0;
     const scG = d.scar === "cheek_duel" ? 1 : 0;
     const scB = d.scar === "nose_chin"  ? 1 : 0;
@@ -2734,7 +2723,6 @@ export class AvatarController {
 
     const td = this.animTargets.details;
     td.freckles = d.freckles;
-    td.markWeights.set(mBeauty, mMoles);
     td.scarWeights.set(scR, scG, scB);
     td.scarIntensity = d.scarIntensity;
     td.scarFreshness = d.scarFreshness;
@@ -2749,7 +2737,6 @@ export class AvatarController {
     if (instant) {
       for (const u of this.skinDetailUniforms) {
         u.uFreckles.value = td.freckles;
-        u.uMarkWeights.value.copy(td.markWeights);
         u.uScarWeights.value.copy(td.scarWeights);
         u.uScarIntensity.value = td.scarIntensity;
         u.uScarFreshness.value = td.scarFreshness;
@@ -2952,11 +2939,10 @@ export class AvatarController {
       this._setMorphImmediate("morph_lash_glam", this.currentLashLength);
     }
 
-    // 6. Smoothly cross-fade Freckles, Moles, Scars, Tattoos & Cyberware
+    // 6. Smoothly cross-fade Freckles, Scars, Tattoos & Cyberware
     const td = t.details;
     for (const u of this.skinDetailUniforms) {
       u.uFreckles.value += (td.freckles - u.uFreckles.value) * k;
-      u.uMarkWeights.value.lerp(td.markWeights, k);
       u.uScarWeights.value.lerp(td.scarWeights, k);
       u.uScarIntensity.value += (td.scarIntensity - u.uScarIntensity.value) * k;
       u.uScarFreshness.value += (td.scarFreshness - u.uScarFreshness.value) * k;
@@ -3075,7 +3061,8 @@ export class AvatarController {
       this._syncMakeupUniforms(instant);
     }
     if (dna.details) {
-      this.details = { ...this.details, ...dna.details };
+      const { marks: _ignoredMarks, ...cleanDetails } = dna.details;
+      this.details = { ...this.details, ...cleanDetails };
       this._syncDetailUniforms(instant);
     }
 

@@ -444,7 +444,7 @@ def generate_skin_textures(
         rgb_n = np.stack([0.5 + 0.5 * nx_h * inv_h, 0.5 + 0.5 * ny_h * inv_h, 0.5 + 0.5 * nz_h * inv_h], axis=-1)
         return np.concatenate([rgb_n, np.ones((size, size, 1), dtype=np.float32)], axis=-1)
 
-    # --- A. skin_details_masks.png (R = Freckles, G = Classic Beauty Marks, B = Scattered Moles) ---
+    # --- A. skin_details_masks.png (R = Freckles, G/B = unused) ---
     fr_zone = (
         ana.gauss2(abs_x, Z, 0.0, -0.004, 0.052, 0.022).astype(np.float32)
         * ana.smoothstep(0.024, 0.004, Z).astype(np.float32)
@@ -457,24 +457,9 @@ def generate_skin_textures(
         np.clip((fr_n2 - 0.76) / 0.14, 0.0, 1.0) ** 1.6 * 0.85,
     )
     det_freckles = np.clip(fr_spots * fr_zone * 1.45, 0.0, 1.0).astype(np.float32)
+    det_zero = np.zeros_like(det_freckles)
 
-    # G: Classic iconic beauty marks (upper lip + high cheek)
-    bm_lip   = ana.gauss2(X, Z, +0.0175, -0.0255, 0.0014, 0.0014).astype(np.float32) * front
-    bm_cheek = ana.gauss2(X, Z, -0.0365, +0.0025, 0.0015, 0.0015).astype(np.float32) * front
-    det_beauty = np.clip(np.maximum(bm_lip, bm_cheek) * 1.15, 0.0, 1.0).astype(np.float32)
-
-    # B: Natural scattered facial moles (asymmetric realistic placements!)
-    mole_coords = [
-        (-0.028, -0.022, 0.0014), (+0.042, -0.016, 0.0015), (+0.022, +0.046, 0.0013),
-        (-0.046, -0.042, 0.0015), (+0.014, -0.068, 0.0013), (-0.018, +0.055, 0.0012),
-        (+0.052, +0.018, 0.0014), (-0.034, -0.058, 0.0012),
-    ]
-    det_moles = np.zeros((size, size), dtype=np.float32)
-    for mx, mz, mr in mole_coords:
-        det_moles = np.maximum(det_moles, ana.gauss2(X, Z, mx, mz, mr, mr).astype(np.float32) * front)
-    det_moles = np.clip(det_moles * 1.15, 0.0, 1.0)
-
-    details_rgba = np.stack([det_freckles, det_beauty, det_moles, np.ones_like(det_freckles)], axis=-1)
+    details_rgba = np.stack([det_freckles, det_zero, det_zero, np.ones_like(det_freckles)], axis=-1)
     save_blender_image("Skin_Details_Web", details_rgba, os.path.join(assets_dir, "skin_details_masks.png"), colorspace="Non-Color")
 
     # --- B. skin_scars_masks.png + skin_scars_normal.png (R=Brow Slash, G=Cheek Scar, B=Nose/Chin Scar) ---

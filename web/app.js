@@ -628,7 +628,6 @@ function syncAllStudioUI(animateSliders = false) {
 
   // Details & Cyberware chips/swatches
   const d = avatar.details;
-  syncActiveGroup("[data-marks]", "marks", d.marks);
   syncActiveGroup("[data-scar]", "scar", d.scar);
   syncActiveGroup("[data-tattoo]", "tattoo", d.tattoo);
   syncActiveGroup("[data-tattoo-color]", "tattooColor", d.tattooColor);
@@ -677,7 +676,7 @@ const ARCHETYPES = {
     makeup: isMasc
       ? { lipShade: "natural_nude", lipAmount: 0, blushShade: "soft_peach", blushAmount: 0, shadowShade: "warm_bronze", shadowAmount: 0, linerAmount: 0, linerColor: 0x161110, mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0 }
       : { lipShade: "soft_rose", lipAmount: 0.42, blushShade: "soft_peach", blushAmount: 0.36, shadowShade: "warm_bronze", shadowAmount: 0.38, linerAmount: 0.42, linerColor: 0x1d1513, mascaraShade: "jet_black", mascaraAmount: 0.48, lashLength: 0.35 },
-    details: { freckles: 0.14, marks: "none", scar: "none", scarIntensity: 0.7, scarFreshness: 0.3, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.75 },
+    details: { freckles: 0.14, scar: "none", scarIntensity: 0.7, scarFreshness: 0.3, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.75 },
     morphs: {},
   }),
   netrunner: (isMasc) => ({
@@ -689,7 +688,7 @@ const ARCHETYPES = {
     makeup: isMasc
       ? { lipShade: "natural_nude", lipAmount: 0.0, blushShade: "soft_peach", blushAmount: 0, shadowShade: "smoky_slate", shadowAmount: 0.30, linerAmount: 0.45, linerColor: 0x0b0a0c, mascaraShade: "jet_black", mascaraAmount: 0.20, lashLength: 0.0 }
       : { lipShade: "deep_plum", lipAmount: 0.76, blushShade: "berry_flush", blushAmount: 0.32, shadowShade: "smoky_slate", shadowAmount: 0.82, linerAmount: 0.92, linerColor: 0x0b0a0c, mascaraShade: "jet_black", mascaraAmount: 0.92, lashLength: 0.88 },
-    details: { freckles: 0.0, marks: "none", scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "cyber_geo", tattooColor: "ink_black", tattooOpacity: 0.85, cyberware: "v_seams", cyberMetal: "titanium", cyberNeon: "cyan", cyberGlow: 0.88 },
+    details: { freckles: 0.0, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "cyber_geo", tattooColor: "ink_black", tattooOpacity: 0.85, cyberware: "v_seams", cyberMetal: "titanium", cyberNeon: "cyan", cyberGlow: 0.88 },
     morphs: { morph_cheekbones_high: 0.42 },
   }),
   corpo_glam: (isMasc) => ({
@@ -701,7 +700,7 @@ const ARCHETYPES = {
     makeup: isMasc
       ? { lipShade: "natural_nude", lipAmount: 0.0, blushShade: "terracotta", blushAmount: 0, shadowShade: "warm_bronze", shadowAmount: 0, linerAmount: 0, linerColor: 0x161110, mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0 }
       : { lipShade: "classic_red", lipAmount: 0.88, blushShade: "terracotta", blushAmount: 0.44, shadowShade: "champagne", shadowAmount: 0.56, linerAmount: 0.84, linerColor: 0x100d0e, mascaraShade: "jet_black", mascaraAmount: 0.88, lashLength: 0.82 },
-    details: { freckles: 0.0, marks: "beauty", scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "star_neck", tattooColor: "ink_gold", tattooOpacity: 0.80, cyberware: "mantis_trim", cyberMetal: "gold", cyberNeon: "amber", cyberGlow: 0.55 },
+    details: { freckles: 0.0, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "star_neck", tattooColor: "ink_gold", tattooOpacity: 0.80, cyberware: "mantis_trim", cyberMetal: "gold", cyberNeon: "amber", cyberGlow: 0.55 },
     morphs: { morph_cheekbones_high: 0.55, morph_lips_full: isMasc ? 0 : 0.35 },
   }),
   nomad: (isMasc) => ({
@@ -713,7 +712,7 @@ const ARCHETYPES = {
     makeup: isMasc
       ? { lipShade: "natural_nude", lipAmount: 0, blushShade: "terracotta", blushAmount: 0, shadowShade: "warm_bronze", shadowAmount: 0, linerAmount: 0, linerColor: 0x161110, mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0 }
       : { lipShade: "warm_coral", lipAmount: 0.45, blushShade: "terracotta", blushAmount: 0.40, shadowShade: "warm_bronze", shadowAmount: 0.52, linerAmount: 0.55, linerColor: 0x1a1310, mascaraShade: "soft_espresso", mascaraAmount: 0.58, lashLength: 0.42 },
-    details: { freckles: 0.65, marks: "moles", scar: "brow_slash", scarIntensity: 0.85, scarFreshness: 0.32, tattoo: "tribal", tattooColor: "ink_black", tattooOpacity: 0.76, cyberware: "neural_port", cyberMetal: "copper", cyberNeon: "none", cyberGlow: 0.0 },
+    details: { freckles: 0.65, scar: "brow_slash", scarIntensity: 0.85, scarFreshness: 0.32, tattoo: "tribal", tattooColor: "ink_black", tattooOpacity: 0.76, cyberware: "neural_port", cyberMetal: "copper", cyberNeon: "none", cyberGlow: 0.0 },
     morphs: { morph_jaw_strong: isMasc ? 0.55 : 0.15, morph_chin_cleft: isMasc ? 0.45 : 0.0 },
   }),
   cyber_elf: (isMasc) => ({
@@ -725,7 +724,7 @@ const ARCHETYPES = {
     makeup: isMasc
       ? { lipShade: "natural_nude", lipAmount: 0.15, blushShade: "rosy_pink", blushAmount: 0.12, shadowShade: "rose_plum", shadowAmount: 0.32, linerAmount: 0.45, linerColor: 0x140e10, mascaraShade: "midnight_blue", mascaraAmount: 0.35, lashLength: 0.18 }
       : { lipShade: "berry_mauve", lipAmount: 0.72, blushShade: "rosy_pink", blushAmount: 0.50, shadowShade: "rose_plum", shadowAmount: 0.70, linerAmount: 0.78, linerColor: 0x140e10, mascaraShade: "burgundy_plum", mascaraAmount: 0.84, lashLength: 0.85 },
-    details: { freckles: 0.22, marks: "beauty", scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "star_neck", tattooColor: "ink_white", tattooOpacity: 0.82, cyberware: "v_seams", cyberMetal: "chrome", cyberNeon: "magenta", cyberGlow: 0.82 },
+    details: { freckles: 0.22, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "star_neck", tattooColor: "ink_white", tattooOpacity: 0.82, cyberware: "v_seams", cyberMetal: "chrome", cyberNeon: "magenta", cyberGlow: 0.82 },
     morphs: { morph_ears_pointed: 1.0, morph_eyes_large: 0.55, morph_cheekbones_high: 0.48, morph_nose_upturn: 0.35 },
   }),
 };
@@ -834,9 +833,8 @@ if (slCyberEye) {
   });
 }
 
-// --- Cyberpunk Details Tab Controls (Freckles, Marks, Scars, Tattoos, Cyberware) ---
+// --- Cyberpunk Details Tab Controls (Freckles, Scars, Tattoos, Cyberware) ---
 for (const [sel, dataKey, paramKey] of [
-  ["[data-marks]", "marks", "marks"],
   ["[data-scar]", "scar", "scar"],
   ["[data-tattoo]", "tattoo", "tattoo"],
   ["[data-tattoo-color]", "tattooColor", "tattooColor"],
@@ -878,7 +876,7 @@ if (btnClearDetails) {
   btnClearDetails.addEventListener("click", () => {
     avatar.details = {
       ...avatar.details,
-      freckles: 0, marks: "none", scar: "none", tattoo: "none", cyberware: "none", cyberNeon: "none",
+      freckles: 0, scar: "none", tattoo: "none", cyberware: "none", cyberNeon: "none",
     };
     avatar._syncDetailUniforms();
     syncAllStudioUI(true);
@@ -1361,7 +1359,6 @@ function randomizeCharacter() {
         },
     details: {
       freckles: Math.random() < 0.42 ? randRange(0.18, 0.62) : 0,
-      marks: pick(["none", "none", "beauty", "moles"]),
       scar,
       scarIntensity: randRange(0.65, 0.92),
       scarFreshness: randRange(0.12, 0.48),
