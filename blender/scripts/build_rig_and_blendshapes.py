@@ -283,6 +283,13 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     # Where the lips can actually travel toward each other: fades out before the corners, where upper and
     # lower lip are one continuous surface (moving them past each other there turns the corner inside out)
     lip_meet = ana.smoothstep(ana.MOUTH_HALF_W + 0.001, ana.MOUTH_HALF_W - 0.009, ax)
+    # Where a lip can be pulled back toward the teeth: the red of the lip, fading out over the 6 mm of
+    # skin beyond its border. Further out (the fold above the chin, the philtrum) the gums lie only a
+    # few millimetres under the skin, and skin drawn back there comes out behind them.
+    lip_tuck = np.where(z < z_lm, ana.smoothstep(z_ll - 0.006, z_ll - 0.0005, z), ana.smoothstep(z_lu + 0.006, z_lu + 0.0005, z))
+    if outer_safe_mask is not None:
+        # The mouth lining behind the lips goes back with them in full, or the lips would pass through it
+        lip_tuck = np.where(outer_safe_mask < 0.5, 1.0, lip_tuck)
 
     # Jaw rotation influence weight:
     # For lower teeth & tongue (is_head=False), move 100% rigidly with the jaw!
@@ -1063,12 +1070,12 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
 
     # mouthRollUpper / mouthRollLower (rolling lips inward over teeth for "M"/"B"/"P")
     d = zeros()
-    d[:, 1] += 0.0075 * upper_lip_w
+    d[:, 1] += 0.0075 * upper_lip_w * lip_tuck
     d[:, 2] -= 0.0034 * upper_lip_w * lip_meet
     deltas["mouthRollUpper"] = d
 
     d = zeros()
-    d[:, 1] += 0.0080 * lower_lip_w
+    d[:, 1] += 0.0080 * lower_lip_w * lip_tuck
     d[:, 2] += 0.0039 * lower_lip_w * lip_meet
     deltas["mouthRollLower"] = d
 
@@ -1143,7 +1150,7 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         # mouthPress: presses upper & lower lips tightly together on this side
         d = zeros()
         d[:, 2] += (0.0032 * lower_lip_w - 0.0032 * upper_lip_w) * sm * lip_meet
-        d[:, 1] += 0.0028 * both_lips_w * sm
+        d[:, 1] += 0.0028 * both_lips_w * sm * lip_tuck
         deltas[f"mouthPress{side_str}"] = d
 
         # mouthUpperUp (Levator Labii Superioris): peels upper lip + inner labial vestibule cleanly over upper teeth!

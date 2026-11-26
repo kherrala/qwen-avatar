@@ -1211,10 +1211,14 @@ def build_mouth_internals(col_avatar):
             ]
         else:
             profile_pts = [
-                (+0.0030, +0.0215, 0.01, 0.0, 0.10),  # 0: Deep mandibular floor anchored firmly inside lower chin body!
-                (+0.0020, +0.0148, 0.04, 0.0, 0.22),  # 1: Lower vestibular sulcus sweeping seamlessly into inner lower lip
-                (+0.0008, +0.0094, 0.09, 0.0, 0.32),  # 2: Mentolabial-safe waist (4.2mm+ clearance behind chin fold!)
-                (+0.0014, +0.0056, 0.16, 0.25, 0.45), # 3: Lower alveolar mucosa + lower labial frenulum
+                # Stations 0..2 curl back under the tooth roots instead of flaring out toward the chin: the
+                # flesh between this sheet and the chin skin is only a few millimetres thick, and whenever
+                # the jaw (which carries this mesh rigidly) outruns the softer skin in an expression, a
+                # flared sheet comes out through the chin. Nothing below ~8 mm is ever seen from the mouth.
+                (-0.0034, +0.0128, 0.01, 0.0, 0.0),   # 0: Tucked back under the roots
+                (-0.0012, +0.0112, 0.04, 0.0, 0.0),   # 1: Floor of the lower vestibule
+                (+0.0005, +0.0086, 0.09, 0.0, 0.10),  # 2: Mentolabial-safe waist
+                (+0.0012, +0.0056, 0.16, 0.25, 0.30), # 3: Lower alveolar mucosa + lower labial frenulum
                 (+0.0015, +0.0032, 0.24, 0.55, 0.25), # 4: Attached lower labial gingiva
                 (+0.0014, +0.0010, 0.32, 0.95, 0.0),  # 5: Labial gingival collar hugging lower teeth
                 (+0.0003, -0.0004, 0.40, 1.00, 0.0),  # 6: Free gingival margin & interdental papilla peak!
