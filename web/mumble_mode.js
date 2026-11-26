@@ -430,6 +430,74 @@ export const FINNISH_MUMBLE_MASC_BANK = [
     ["Viime vuonna tuplasin omaisuuden, tänä vuonna triplaan — pelkkää eksponentiaalista kasvua, ihan kuin Nvidian osake.", ["grin", "nod"]],
     ["Matemaatikot itkee ilosta kun ne näkee mun tuottoprosentin.", ["smirk"]],
   ]),
+  makeItem("stocks", "smirk", "throatClear", [
+    ["Patagonia-liivi päällä vaikka ulkona on kaksikymmentäkahdeksan astetta lämmintä — muuten ihmiset Eirassa saattaisi luulla minua tavalliseksi palkansaajaksi.", ["smirk"]],
+    ["Yök, pelkkä ajatuskin puistattaa.", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("stocks", "smirk", "whistle", [
+    ["Olin juuri klo kuusi kolmekymmentä padelissa kahden private equity -partnerin kanssa, ja siinä erätauolla me käytännössä ostettiin yksi pörssiyhtiö.", ["grin"]],
+    ["Hyvä hiki, vielä parempi EBITDA-kerroin.", ["smirk", "wink"]],
+  ], "manic"),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Ai että käyt vielä Levillä laskettelemassa? Söpöä. Meillä on ollut chalet Verbierissä jo viisi vuotta.", ["skeptical"]],
+    ["Suomen rinteet on vähän liian matalia mun elintasolle.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("stocks", "smirk", "throatClear", [
+    ["Mulla on kolme holding-yhtiötä, joista yksi omistaa toisen ja kolmas omistaa mun nelikymmentäjalkaisen veneen Hangossa.", ["smirk"]],
+    ["Verosuunnittelu? Ei, minä kutsun sitä taiteeksi.", ["wink", "nod"]],
+  ], "manic"),
+  makeItem("stocks", "smirk", "whistle", [
+    ["Pysäköin mun Porsche Taycanin taas poikittain kahdelle paikalle Westendissä — eihän kukaan halua naarmuja kahdensadan tonnin maalipintaan.", ["smirk"]],
+    ["Parkkisakko? Se on mun silmissä vain VIP-pysäköintimaksu.", ["laugh", "wink"]],
+  ]),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Kämpin aamiaisella join tupla-espresson ja tein samalla enemmän carryä kuin keskiverto kuntayhtymä vuodessa.", ["grin"]],
+    ["Pöytäliina oli valkoinen ja salkku vielä vihreämpi.", ["smirk"]],
+  ]),
+  makeItem("stocks", "skeptical", "eyeRoll", [
+    ["Joku kysyi multa eilen paljonko mulla on asuntolainaa. Asuntolainaa?!", ["skeptical"]],
+    ["Minä otan velkaa vain viputtaakseni seuraavan kymmenen miljoonan M&A-exitin!", ["angry"]],
+  ], "rage"),
+  makeItem("stocks", "smirk", "throatClear", [
+    ["Kauppis ja Hanken antoi hyvät perusteet, mutta oikean alfan oppii vasta kun pyörittää omaa hedge-rahastoa kahdeksan tunnin yöunilla... tai no, neljän.", ["smirk", "nod"]],
+    ["Uni on niille joilla ei ole optio-ohjelmaa.", ["wink"]],
+  ]),
+  makeItem("stocks", "smirk", "whistle", [
+    ["Katsoin just Oura-sormuksesta mun readiness-pisteet: yhdeksänkymmentäyhdeksän. Totta kai, koska otin jääkylvyn, matcha-latten ja ostin kymppitonnilla puolijohdeoptioita ennen seitsemää.", ["grin"]],
+    ["Kroppa on temppeli ja tili on linnoitus.", ["smirk", "nod"]],
+  ]),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Tilasin Savoyssa listan kalleimman pullon pelkästään nähdäkseni tarjoilijan ilmeen.", ["smirk"]],
+    ["Ja laitoin koko laskun edustuskuluihin. Se on sitä synergiaa.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("stocks", "smirk", "throatClear", [
+    ["Kun minä kävelen Aleksanterinkatua pitkin Patagonia-liivissä ja Patek ranteessa, jopa liikennevalot tuntuu vaihtuvan vihreiksi kunnioituksesta.", ["smirk"]],
+    ["Raha haisee hyvältä, varsinkin kashmirin läpi.", ["wink"]],
+  ]),
+  makeItem("stocks", "angry", "shakeNo", [
+    ["Miten niin mun pitäisi 'hajauttaa maltillisesti valtionlainoihin'?! Näytänkö mä sun silmissä joltain eläkekassan virkamieheltä?!", ["angry"]],
+    ["Täällä pelataan isoilla kertoimilla tai mennään kotiin!", ["angry"]],
+  ], "rage"),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Ostin tontin Inkoosta pelkästään siksi ettei naapurin laituri näy mun porealtaasta.", ["smirk"]],
+    ["Yksityisyys maksaa, mutta onneksi osingot tulee tilille ensi tiistaina.", ["laugh"]],
+  ]),
+  makeItem("stocks", "smirk", "whistle", [
+    ["Joo, mulla on yksityispankkiiri Zürichissä ja toinen Helsingissä — ne kilpailee kumpi saa lähettää mulle kalliimman joulukorin.", ["grin"]],
+    ["Viime vuonna voitti sveitsiläinen, tryffeli ratkaisi.", ["smirk", "wink"]],
+  ]),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Salkussa on pelkkiä voittajia: tekoälyä, puolijohteita, kryptolohkoketjua ja pari salaista pre-IPO -diiliä Piilaaksosta.", ["smirk", "nod"]],
+    ["Jos et ymmärrä puoliakaan noista sanoista, se on juuri se syy miksi minä ajan ysiyksitoistasella.", ["smirk", "eyeroll"]],
+  ], "manic"),
+  makeItem("stocks", "smirk", "throatClear", [
+    ["Kävin eilen katsomassa uutta kattohuoneistoa Kaivopuistossa — vähän pieni, vain kaksisataakahdeksankymmentä neliötä, mutta ihan kiva kakkosasunnoksi.", ["smirk"]],
+    ["Pitää olla joku rauhallinen paikka missä miettiä kvartaalitulosta.", ["wink"]],
+  ]),
+  makeItem("stocks", "surprised", "gasp", [
+    ["Hetkinen, kuka ihme osti mun nenän edestä sen viimeisen rajatun erän Rolexin?!", ["surprised", "gasp"]],
+    ["Tämä ei jää tähän, soitan suoraan Geneveen!", ["angry"]],
+  ], "meltdown"),
 
   // === AFFAIRS, MISTRESSES, BODY COUNT & CHINESE SPIES (Salasuhteet & vakoojat) ===
   makeItem("spies", "smirk", "whistle", [
@@ -488,6 +556,46 @@ export const FINNISH_MUMBLE_MASC_BANK = [
     ["Joka kerta kun lennän bisnesluokassa Aasiaan, body count kasvaa ja kilpailijoiden osakkeet laskee.", ["grin"]],
     ["Sitä kutsutaan kokonaisvaltaiseksi elämänhallinnaksi.", ["smirk", "wink"]],
   ]),
+  makeItem("spies", "smirk", "nodYes", [
+    ["Slushin jatkoilla Kämpin sviitissä oli kaksi 'pääomasijoittajaa' Pekingistä — ne oli ihan hulluna mun pitch deckiin ja vielä hullumpana mun Patagonia-liiviin.", ["smirk"]],
+    ["Vähän ne kuvasi mun valkotaulua salaa, mutta kukapa ei haluaisi palasta neroa.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("spies", "smirk", "whistle", [
+    ["Vaimo ihmetteli miksi mun Amex-laskussa on kolme eri spa-laskua samalta viikolta Zürichistä.", ["skeptical"]],
+    ["Sanoin että se on 'due diligence -työryhmän virkistyspäivä'. Meni läpi kuin kuuma veitsi voihin.", ["smirk", "wink"]],
+  ], "manic"),
+  makeItem("spies", "curious", "throatClear", [
+    ["Se uusin rakastajatar väittää olevansa 'geopoliittinen neuvonantaja' Hongkongista ja puhuu neljää kieltä sujuvasti.", ["curious"]],
+    ["Sama se mulle kenelle se raportoi, kunhan pitää samppanjan kylmänä ja mun egon lämpimänä.", ["smirk", "wink"]],
+  ]),
+  makeItem("spies", "surprised", "gasp", [
+    ["Odotas nyt — miksi mun Oura-sormus näytti maksimisykettä keskellä yötä juuri silloin kun sanoin olevani 'hiljaisella retriitillä'?!", ["surprised", "gasp"]],
+    ["Pitää muistaa ottaa biohakkerointisormus pois aina kun tapaa salaisia sijoittajia!", ["sad"]],
+  ], "doom"),
+  makeItem("spies", "smirk", "nodYes", [
+    ["Verbierissä after-skissä kolme mallia ja yksi epäilyttävän urheilullinen nainen Shanghaista kinasteli kuka pääsee mun yksityiskuljetukseen.", ["grin"]],
+    ["Ei tämä ole helppoa olla näin vastustamaton suomalainen alfa.", ["smirk", "sigh"]],
+  ]),
+  makeItem("spies", "smirk", "whistle", [
+    ["Mulla on kaksi puhelinta, kolme salattua viestisovellusta ja body count joka saa vanhat opiskelukaverit Hankenilta kalpenemaan kateudesta.", ["smirk"]],
+    ["Kun likviditeetti on kunnossa, myös kysyntä on rajatonta.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("spies", "skeptical", "eyeRoll", [
+    ["Se Pekingin 'teknologiatiedustelija' yritti udella mun seuraavan AI-sirun arkkitehtuuria shamppanjalasillisen äärellä.", ["skeptical"]],
+    ["Annoin sille vain mun vanhan LinkedIn-artikkelin ja hymyn — pysyypähän molemmat tyytyväisinä.", ["smirk", "wink"]],
+  ]),
+  makeItem("spies", "smirk", "nodYes", [
+    ["Rehellisesti sanottuna en enää edes muista kaikkien rakastajattarien nimiä, joten kutsuin niitä kaikkia vain 'strategisiksi partnereiksi'.", ["smirk"]],
+    ["Kukaan ei loukkaannu ja kuulostaa vielä fiksulta puhelimessa.", ["laugh", "nod"]],
+  ], "manic"),
+  makeItem("spies", "surprised", "sigh", [
+    ["Hetkinen... eikö se sama 'kiinalainen pääomasijoittaja' istunut eilen myös mun naapuripöydässä Ekbergillä aurinkolasit päässä?!", ["surprised", "curious"]],
+    ["No, maailmanluokan miehellä on maailmanluokan ihailijat. Tai sitten Supo soittaa kohta.", ["sad"]],
+  ], "doom"),
+  makeItem("spies", "smirk", "whistle", [
+    ["Hangon regatassa kolme naista luuli olevansa mun ainoa kutsuvieras veneellä — onneksi mulla on niin iso jahti ettei eri kannet edes näe toisiaan.", ["grin"]],
+    ["Logistiikka on toimitusjohtajan ydinosaamista.", ["smirk", "wink"]],
+  ], "manic"),
 
   // === CAREER DEVELOPMENT, LINKEDIN HUSTLE & ALPHA EGO (Uraputki & pöhinä) ===
   makeItem("career", "smirk", "nodYes", [
@@ -538,6 +646,94 @@ export const FINNISH_MUMBLE_MASC_BANK = [
     ["Miten niin mun ei pitäisi kehuskella näin paljon?! Jos olisit näin käsittämättömän menestynyt, sinäkin pitäisit megafonia taskussa!", ["angry"]],
     ["Kateelliset huutelee katsomosta kun minä omistan koko stadionin!", ["angry"]],
   ], "meltdown"),
+  makeItem("career", "smirk", "nodYes", [
+    ["Me ei rakenneta 'sovellusta', me rakennetaan skaalautuvaa AI-natiivia ekosysteemiä joka disruptoi koko planeetan arvonluonnin!", ["grin", "nod"]],
+    ["Liikevaihto? Hei, liikevaihto on niin viime vuosikymmentä — me optimoidaan pelkkää narratiivia ja valuaatiota!", ["smirk", "wink"]],
+  ], "manic"),
+  makeItem("career", "smirk", "throatClear", [
+    ["Nostettiin juuri kahdenkymmenen miljoonan Series A yhdellä kolmen kalvon pitch deckillä ja hyvällä viballa.", ["grin"]],
+    ["Tuote ei ole vielä valmis, mutta meidän Slush-hupparit on ihan maailmanluokkaa.", ["smirk", "wink"]],
+  ]),
+  makeItem("career", "skeptical", "eyeRoll", [
+    ["En ole mikromanageri — minä vain sattumalta tiedän jokaisen asian paremmin kuin kukaan mun kahdestasadasta työntekijästä.", ["skeptical"]],
+    ["Jos ne vain kuuntelisi mua heti alussa, säästettäisiin kaikki turhat palaverit.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("career", "smirk", "nodYes", [
+    ["Musta poolopaita, nahkatakki ja langaton mikrofoni poskella Slushin päälavalla — ihmiset kirjaimellisesti itki liikutuksesta kun kerroin meidän pivotista.", ["grin"]],
+    ["Jotkut kutsuu minua Suomen Steve Jobsiksi. Minä kutsun Steve Jobsia Amerikan minuksi.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("career", "smirk", "throatClear", [
+    ["Kirjoitan parhaillaan johtamiskirjaa nimeltä 'Minä, minun visioni ja miksi muut hidastavat minua'.", ["smirk"]],
+    ["Bestseller jo ennen kuin kustantaja on nähnyt ensimmäistäkään kappaletta.", ["laugh", "nod"]],
+  ]),
+  makeItem("career", "angry", "shakeNo", [
+    ["Siis oikeasti — joku kehtasi pyytää nelipäiväistä työviikkoa MUN startupissa?!", ["angry"]],
+    ["Me ollaan unicorn-polulla! Täällä nukutaan vasta exitin jälkeen!", ["angry"]],
+  ], "rage"),
+  makeItem("career", "smirk", "whistle", [
+    ["Kysyin meidän koodareilta miksei meidän AI-agentti ole vielä kymmenkertaistanut ARR:ää ennen perjantaita.", ["skeptical"]],
+    ["Jos niillä olisi mun grindset ja kolme kuppia bulletproof-kahvia, homma olisi tehty jo eilen.", ["smirk", "nod"]],
+  ]),
+  makeItem("career", "smirk", "nodYes", [
+    ["Pivotoitiin koko firma lounaalla Punavuoressa — aamulla oltiin logistiikkayhtiö, iltapäivällä kvantti-tekoäly-fintech.", ["grin"]],
+    ["Valuaatio hyppäsi heti neljäkymmentä miljoonaa pelkällä domainin vaihdolla.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("career", "skeptical", "eyeRoll", [
+    ["Meidän firman kulttuuri on todella matala ja avoin: jokainen saa vapaasti olla täsmälleen samaa mieltä kanssani.", ["smirk"]],
+    ["En ymmärrä miksi HR aina näyttää niin stressaantuneelta.", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("career", "smirk", "throatClear", [
+    ["Laitoin LinkedIniin aamulla viiden kappaleen postauksen siitä, mitä kadonneen kengännauhan sitominen opetti mulle B2B-SaaS -myynnistä.", ["smirk"]],
+    ["Kolmetuhatta tykkäystä ja kaksi podcast-kutsua ennen kymmentä. Olen ajatusjohtaja.", ["grin", "nod"]],
+  ], "manic"),
+  makeItem("career", "angry", "shakeNo", [
+    ["Kuka ihme laittoi mun kalenteriin tunnin palaverin ilman agendaa ja ilman sijoittajia?!", ["angry"]],
+    ["Mun yksi minuutti maksaa enemmän kuin koko osaston kahvibudjetti!", ["angry"]],
+  ], "rage"),
+  makeItem("career", "smirk", "nodYes", [
+    ["Työntekijät kysyy joskus palkankorotusta. Minä kysyn takaisin: eikö mahdollisuus työskennellä minun kaltaiseni visionäärin rinnalla ole jo palkkio itsessään?", ["skeptical"]],
+    ["Hiljaista tuli, eli ne oli selvästi samaa mieltä.", ["smirk", "wink"]],
+  ]),
+  makeItem("career", "smirk", "whistle", [
+    ["Mun aamurutiini on yksinkertainen: neljältä ylös, avanto, viisi grammaa kreatiinia, kylmä espresso, kymmenen minuuttia peilille taputtamista ja sitten markkinoita valloittamaan.", ["grin"]],
+    ["Keskinkertaisuus on pelkkä valinta.", ["smirk", "nod"]],
+  ]),
+  makeItem("career", "angry", "throatClear", [
+    ["Ai että hallitus haluaa 'realistisemman burn rate -ennusteen'?! Hallitus ei näe isoa kuvaa!", ["angry"]],
+    ["Me ei polteta rahaa, me kiihdytetään markkinadominanssia!", ["angry"]],
+  ], "rage"),
+  makeItem("career", "smirk", "nodYes", [
+    ["Joku sanoi että minulla on muka liian iso ego. Naurettavaa — eihän se ole egoa jos on oikeasti kaikessa ylivertainen.", ["smirk"]],
+    ["Faktat ei välitä kateellisten tunteista.", ["wink", "nod"]],
+  ], "manic"),
+  makeItem("career", "smirk", "eyeRoll", [
+    ["Istuin eilen paneelikeskustelussa tulevaisuuden työelämästä, enkä antanut muiden puhua kertaakaan. Yleisö sai tasan sen mitä ne tuli hakemaan: sataprosenttisesti minua.", ["grin"]],
+    ["Kutsuttiin heti ensi vuoden avauspuheenvuoroon.", ["smirk", "wink"]],
+  ]),
+  makeItem("career", "smirk", "throatClear", [
+    ["Meidän firma on käytännössä kuin Nvidia, paitsi että mulla on vielä parempi hiusraja ja kalliimpi espresso-kone toimistolla.", ["smirk"]],
+    ["Kun me mennään Nasdaqiin, soitan sitä kelloa molemmilla käsillä.", ["laugh", "nod"]],
+  ], "manic"),
+  makeItem("career", "angry", "shakeNo", [
+    ["Älä ikinä tule sanomaan mulle 'ei onnistu' — ainoa sana jota mun sanakirjassa ei ole on 'tappio'... ja ehkä 'nöyryys'!", ["angry"]],
+    ["Nyt sitä skaalautuvuutta pöytään ja vauhdilla!", ["angry"]],
+  ], "meltdown"),
+  makeItem("career", "smirk", "nodYes", [
+    ["Mun cap table on niin puhdas ja mun flywheel pyörii niin lujaa, että Piilaakson enkelisijoittajat lähettää mulle runoja yöllä.", ["grin"]],
+    ["Suomi on oikeastaan liian pieni tälle kaliiperille.", ["smirk", "sigh"]],
+  ]),
+  makeItem("career", "smirk", "whistle", [
+    ["Tein juuri kolmannen exitin ennen neljääkymppiä — nyt mietin ostanko jalkapalloseuran vai oman saaren saaristomereltä.", ["smirk"]],
+    ["No miksei molempia, kun kassavirta paukuttaa ennätyksiä.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("career", "skeptical", "eyeRoll", [
+    ["Joku vanha lukiokaveri yritti esitellä mulle uutta hybridi-Skodaansa. Nyökkäsin kohteliaasti ja tilasin helikopterin hakemaan mut kentältä.", ["skeptical"]],
+    ["On tärkeää pysyä kansanomaisena.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("career", "smirk", "nodYes", [
+    ["Jos joku ihmettelee miksi katson itseäni niin pitkään kokoushuoneen lasiseinästä, se on vain nopea laaduntarkastus.", ["smirk"]],
+    ["Kymmenen kautta kymmenen joka ikinen aamu.", ["wink", "nod"]],
+  ]),
 ];
 
 const STRATA_TOPICS_FI = [
@@ -588,36 +784,40 @@ const MUMBLE_SYSTEM_PROMPT_FI = [
 const IDLE_MUMBLE_GESTURES = ["sigh", "eyeRoll", "shakeNo", "throatClear"];
 const SIMMER_MOODS = ["skeptical", "angry", "sad", "cheekPuff", "thinking", "smirk"];
 const STRATA_TOPICS_MASC_FI = [
+  "Patagonia-fleecliivi päällä heinäkuussa Eirassa ja Kauppiksen/Hankenin elitismi",
   "Nvidia-tyylinen tekoälyosakkeiden huima nousu ja musta nahkatakki",
   "salasuhde salaperäisen kiinalaisen 'puolijohdeanalyytikon' kanssa Shanghaissa",
+  "Slush-päälava, 20M Series A ilman liikevaihtoa ja AI-pivot Punavuoressa",
+  "padel klo 06:30 private equity -partnereiden kanssa ja EBITDA-multiplet",
   "astronominen body count joka ei enää mahdu Exceliin",
-  "kolme rakastajatarta eri aikavyöhykkeillä ja vaimolle kerrottu 'strategiamatka'",
+  "holding-yhtiö, laillinen verosuunnittelu ja 40-jalkainen vene Hangossa",
+  "Oura-sormus, jääkylpy, matcha-latte ja neljältä heräämisen grindset",
+  "Verbierin laskettelureissu ja halveksuva vitsi Levillä käyvistä taviksista",
+  "kolme rakastajatarta eri aikavyöhykkeillä ja Kämpin sviitin 'due diligence'",
   "kiinalainen vakooja joka kyseli GPU-salaisuuksia hotellin sviitissä",
-  "massiiviset osinkotulot, yksityishelikopteri ja uusi Porsche",
-  "herääminen kello neljä kylmäsuihkuun ja C-level LinkedIn-pöhinä",
-  "kakkospuhelin ja salaiset WeChat-viestit Pekingistä",
-  "pörssin dipin ostaminen ja miljoonien tekeminen ennen lounasta",
-  "hallituksen puheenjohtajuus, keynote-puhe nahkatakissa ja valtava ego",
-  "salasuhteiden 'hajautusstrategia' kuin osakesalkussa",
-  "rannekello joka maksaa enemmän kuin naapurin asunto",
-  "kilpailijoiden murskaaminen puolijohdemarkkinoilla",
-  "Zürichin ja Singaporen salaiset bisnesillalliset rakastajattarien kanssa",
+  "narsistinen CEO-johtaminen: 'en ole mikromanageri, olen vain aina oikeassa'",
+  "Porsche Taycan pysäköitynä poikittain kahdelle paikalle Westendissä",
+  "LinkedIn-ajatusjohtajuuspostaus ja nolot B2B-SaaS -elämänviisaudet",
+  "kakkospuhelin, salaiset WeChat-viestit ja pelko että vaimo jakaa salkun",
+  "Patek Philippe / Rolex ranteessa ja Savoyn kallein samppanja edustuskuluihin",
+  "työntekijöiden naurettava pyyntö nelipäiväisestä työviikosta unicorn-polulla",
+  "kilpailijoiden murskaaminen ja hallituksen valitus burn ratesta",
 ];
 
 const STRATA_ANGLES_MASC_FI = [
-  { key: "stocks", desc: "yliampuva Jensen Huang -tyylinen nahkatakki-, tekoälyosake- ja miljoonasalkku-rehvastelu", linger: "smirk", post: "nodYes" },
+  { key: "stocks", desc: "yliampuva suomalainen Patagonia-liivi finance-bro / Hanken / Westend / Jensen Huang -nahkatakki ja miljoonasalkku-rehvastelu", linger: "smirk", post: "nodYes" },
   { key: "spies", desc: "huvittavan harhainen James Bond -tyylinen leuhkiminen salasuhteilla, rakastajattarilla, body countilla ja epäilyttävän uteliailla kiinalaisilla vakoojilla (koominen ja satiirinen, ei eksplisiittinen)", linger: "smirk", post: "whistle" },
-  { key: "career", desc: "rasittavan ylimielinen toimitusjohtaja-, LinkedIn-pöhinä- ja uraputkirehvastelu", linger: "smirk", post: "throatClear" },
-  { key: "ego_rage", desc: "äkillinen ylimielinen raivari kun joku epäilee hänen sijoitusnerouttaan tai kurssi laskee (käytä lopuksi [rage])", linger: "angry", post: "shakeNo" },
+  { key: "career", desc: "rasittavan narsistinen Slush tech-bro CEO, LinkedIn-pöhinä, Oura-biohakkerointi ja työntekijöiden vähättely", linger: "smirk", post: "throatClear" },
+  { key: "ego_rage", desc: "äkillinen narsistinen CEO/finance-bro raivari kun joku puhuu työ-perhe-tasapainosta, indeksirahastoista tai burn ratesta (käytä lopuksi [rage])", linger: "angry", post: "shakeNo" },
 ];
 
 const MUMBLE_SYSTEM_PROMPT_MASC_FI = [
-  "Olet huvittavan ylimielinen, satiirinen ja nahkatakissa rehvasteleva suomalainen tekoäly-toimitusjohtaja ja pörssihai (vähän kuin suomalainen Jensen Huang -parodia yhdistettynä harhaiseen James Bondiin).",
-  "Mutiset itsekseen ääneen ylpeillen pörssimiljoonista, GPU-osakkeista, uraputkesta, LinkedIn-pöhinästä, salasuhteista, rakastajattarista, 'body countista' ja koomisen ilmiselvistä kiinalaisista vakoojista jotka muka vain ihastelevat karismaasi.",
-  "Puhu aidolla, rasittavan rehvakkaalla puhutulla suomen kielellä ja ripauksella bisnes-finglishiä (1–2 lyhyttä, nasevaa lausetta). Ei koskaan markdownia, ei lainausmerkkejä ympärille, ei eksplisiittistä sisältöä — pidä sävy överin komediallisena satiirina.",
+  "Olet huvittavan narsistinen, ylimielinen ja satiirinen suomalainen Patagonia-liivi finance-bro, Slush tech-bro ja nahkatakki-toimitusjohtaja (yhdistelmä Hanken/Westend-pörssihaita, suomalaista Jensen Huang -parodiaa ja harhaista James Bondia).",
+  "Mutiset itsekseen ääneen ylpeillen Patagonia-liivistä, pörssimiljoonista, private equitystä, Slush-valuaatioista ilman liikevaihtoa, Oura-biohakkeroinnista, Westend/Hanko/Verbier-elintasosta, narsistisesta johtajuudestasi sekä salasuhteista, rakastajattarista, 'body countista' ja koomisen ilmiselvistä kiinalaisista vakoojista.",
+  "Puhu aidolla, rasittavan rehvakkaalla puhutulla suomen kielellä ja ripauksella bisnes/tech-finglishiä (esim. EBITDA, exit, pivot, ARR, grindset, synergia) — 1–2 lyhyttä, nasevaa lausetta. Ei koskaan markdownia, ei lainausmerkkejä ympärille, ei eksplisiittistä sisältöä — pidä sävy överin komediallisena satiirina.",
   "Lisää 1–2 ilmaisu- tai eletagia lauseiden alkuun tai loppuun käyttäen VAIN näitä tarkkoja hakasulkutageja:",
   "[smirk], [grin], [laugh], [wink], [skeptical], [angry], [surprised], [curious], [nod], [whistle], [ahem], [eyeroll], [shake].",
-  "Jos repliikki on erityisen överi rehvastelu, paniikki kakkospuhelimesta tai ego-raivari, lisää loppuun yksi dramaattinen reaktiotagi: [manic] (omahyväinen naurahdus), [rage] (ego-raivari), [doom] (vainoharhainen vakooja/vaimo-paniikki) tai [meltdown].",
+  "Jos repliikki on erityisen överi rehvastelu, paniikki kakkospuhelimesta tai ego-raivari, lisää loppuun yksi dramaattinen reaktiotagi: [manic] (omahyväinen naurahdus), [rage] (narsistinen ego-raivari), [doom] (vainoharhainen vakooja/vaimo-paniikki) tai [meltdown].",
 ].join(" ");
 
 const EXTREME_BY_CATEGORY = {

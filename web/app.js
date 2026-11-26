@@ -3,7 +3,7 @@ import { SpeechEngine } from "./speech_engine.js?v=cues3";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural1";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues3";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
-import { MumbleModeController } from "./mumble_mode.js?v=4";
+import { MumbleModeController } from "./mumble_mode.js?v=5";
 
 const appEl = document.getElementById("app");
 const canvas = document.getElementById("avatar-canvas");
