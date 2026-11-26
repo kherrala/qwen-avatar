@@ -129,14 +129,88 @@ export function stripExpressionCues(input, { hideTrailingPartial = false } = {})
   return out;
 }
 
+export const AI_PROVIDER_PRESETS = {
+  strata: {
+    label: "🖥️ Local Strata",
+    baseUrl: "http://192.168.1.36:47832",
+    defaultModel: "iq3_s",
+    useProxy: true,
+    strataExtras: true,
+    keyHint: "Optional Bearer token",
+  },
+  groq: {
+    label: "🚀 Groq",
+    baseUrl: "https://api.groq.com/openai",
+    defaultModel: "llama-3.3-70b-versatile",
+    useProxy: false,
+    strataExtras: false,
+    keyHint: "gsk_... (console.groq.com)",
+  },
+  openai: {
+    label: "⚡ OpenAI",
+    baseUrl: "https://api.openai.com",
+    defaultModel: "gpt-4o-mini",
+    useProxy: false,
+    strataExtras: false,
+    keyHint: "sk-... (platform.openai.com)",
+  },
+  openrouter: {
+    label: "🌐 OpenRouter",
+    baseUrl: "https://openrouter.ai/api",
+    defaultModel: "openai/gpt-4o-mini",
+    useProxy: false,
+    strataExtras: false,
+    keyHint: "sk-or-... (openrouter.ai)",
+  },
+  ollama: {
+    label: "🦙 Ollama",
+    baseUrl: "http://127.0.0.1:11434",
+    defaultModel: "llama3.2",
+    useProxy: false,
+    strataExtras: false,
+    keyHint: "Optional (usually empty)",
+  },
+  custom: {
+    label: "🔧 Custom",
+    baseUrl: "",
+    defaultModel: "",
+    useProxy: false,
+    strataExtras: false,
+    keyHint: "Optional Bearer token",
+  },
+};
+
 export class StrataClient {
   constructor() {
+    this.provider = "strata";
     this.baseUrl = "http://192.168.1.36:47832";
     this.useProxy = true;
+    this.strataExtras = true;
     this.model = "iq3_s";
     this.reasoningEffort = "none"; // none | low | medium | high (none = fastest ~2s voice replies!)
     this.apiKey = "";
     this.abortController = null;
+  }
+
+  _cleanBaseUrl() {
+    // Strip trailing slashes and accidental trailing /v1 so /v1/chat/completions never doubles up!
+    return (this.baseUrl || "").trim().replace(/\/+$/, "").replace(/\/v1$/i, "");
+  }
+
+  /**
+   * Detect browser HTTPS -> plain HTTP private-network mixed-content blocks before fetch fails silently.
+   */
+  getMixedContentError() {
+    if (this.useProxy) return null;
+    const base = this._cleanBaseUrl();
+    if (!base) return "No AI endpoint URL configured";
+    if (typeof window !== "undefined" && window.location?.protocol === "https:" && /^http:\/\//i.test(base)) {
+      const isLocal = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?/i.test(base);
+      if (!isLocal) {
+        return "HTTPS pages cannot reach plain http:// LAN hosts directly — pick an HTTPS provider (Groq, OpenAI, OpenRouter) or run web/server.py locally.";
+      }
+    }
+    return null;
   }
 
   _endpoint(path) {
@@ -144,21 +218,49 @@ export class StrataClient {
     if (this.useProxy) {
       return `/api/strata${clean}`;
     }
-    return `${this.baseUrl.replace(/\/+$/, "")}${clean}`;
+    return `${this._cleanBaseUrl()}${clean}`;
   }
 
   _headers(extra = {}) {
     const h = { ...extra };
     if (this.useProxy) {
-      h["X-Strata-URL"] = this.baseUrl.replace(/\/+$/, "");
+      h["X-Strata-URL"] = this._cleanBaseUrl();
     }
     if (this.apiKey && this.apiKey.trim()) {
       h["Authorization"] = `Bearer ${this.apiKey.trim()}`;
     }
+    if (!this.useProxy && /openrouter\.ai/i.test(this.baseUrl || "")) {
+      h["HTTP-Referer"] = typeof window !== "undefined" ? window.location.origin : "https://simuvaimo.netlify.app";
+      h["X-Title"] = "Strata 3D Talking Avatar";
+    }
     return h;
   }
 
+  _buildChatBody(messages, { stream = true, temperature = 0.7, maxTokens = 240 } = {}) {
+    const body = {
+      model: (this.model || "").trim() || "gpt-4o-mini",
+      messages,
+      stream,
+      temperature,
+      max_tokens: maxTokens,
+    };
+    // Only send Strata/Qwen-specific thinking fields to Strata endpoints;
+    // OpenAI / Groq / OpenRouter reject unknown parameters with HTTP 400!
+    if (this.strataExtras && this.provider === "strata") {
+      const effort = this.reasoningEffort || "none";
+      const thinkingEnabled = effort !== "none";
+      const budgetMap = { none: 0, low: 96, medium: 256, high: 1024 };
+      body.reasoning_effort = effort;
+      body.enable_thinking = thinkingEnabled;
+      body.reasoning_budget_tokens = budgetMap[effort] ?? 0;
+      body.chat_template_kwargs = { enable_thinking: thinkingEnabled };
+    }
+    return body;
+  }
+
   async fetchModels() {
+    const mcErr = this.getMixedContentError();
+    if (mcErr) throw new Error(mcErr);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
@@ -190,6 +292,8 @@ export class StrataClient {
    * (used by Mumble Mode improvisation without interrupting main chat state).
    */
   async completeOnce(messages, { temperature = 0.9, maxTokens = 120, timeoutMs = 6500, signal = null } = {}) {
+    const mcErr = this.getMixedContentError();
+    if (mcErr) throw new Error(mcErr);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const onExtAbort = () => ctrl.abort();
@@ -207,17 +311,7 @@ export class StrataClient {
           "Content-Type": "application/json",
           Accept: "application/json",
         }),
-        body: JSON.stringify({
-          model: this.model,
-          messages,
-          stream: false,
-          temperature,
-          max_tokens: maxTokens,
-          reasoning_effort: "none",
-          enable_thinking: false,
-          reasoning_budget_tokens: 0,
-          chat_template_kwargs: { enable_thinking: false },
-        }),
+        body: JSON.stringify(this._buildChatBody(messages, { stream: false, temperature, maxTokens })),
         signal: ctrl.signal,
       });
       if (!resp.ok) {
@@ -233,35 +327,32 @@ export class StrataClient {
   }
 
   /**
-   * Stream chat completions from Strata with real-time sentence chunking.
+   * Stream chat completions from any OpenAI-compatible endpoint with real-time sentence chunking.
    */
-  async streamChat(messages, { onToken, onSentence, onDone }) {
+  async streamChat(messages, { onToken, onSentence, onDone, timeoutMs = 14000 }) {
+    const mcErr = this.getMixedContentError();
+    if (mcErr) throw new Error(mcErr);
+
     this.abort();
     this.abortController = new AbortController();
+    const connectTimer = setTimeout(() => {
+      if (this.abortController) this.abortController.abort();
+    }, timeoutMs);
 
-    const effort = this.reasoningEffort || "none";
-    const thinkingEnabled = effort !== "none";
-    const budgetMap = { none: 0, low: 96, medium: 256, high: 1024 };
-
-    const resp = await fetch(this._endpoint("/v1/chat/completions"), {
-      method: "POST",
-      headers: this._headers({
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      }),
-      body: JSON.stringify({
-        model: this.model,
-        messages,
-        stream: true,
-        temperature: 0.7,
-        max_tokens: 240,
-        reasoning_effort: effort,
-        enable_thinking: thinkingEnabled,
-        reasoning_budget_tokens: budgetMap[effort] ?? 0,
-        chat_template_kwargs: { enable_thinking: thinkingEnabled },
-      }),
-      signal: this.abortController.signal,
-    });
+    let resp;
+    try {
+      resp = await fetch(this._endpoint("/v1/chat/completions"), {
+        method: "POST",
+        headers: this._headers({
+          "Content-Type": "application/json",
+          Accept: "text/event-stream, application/json",
+        }),
+        body: JSON.stringify(this._buildChatBody(messages, { stream: true, temperature: 0.7, maxTokens: 240 })),
+        signal: this.abortController.signal,
+      });
+    } finally {
+      clearTimeout(connectTimer);
+    }
 
     if (!resp.ok) {
       let msg = `HTTP ${resp.status}`;

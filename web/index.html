@@ -509,18 +509,27 @@
 
         <!-- TAB 5: AI & VOICE -->
         <div class="tab-panel" data-panel="ai">
-          <!-- Strata Connection -->
+          <!-- Universal OpenAI-Compatible AI Backend (Strata, Groq, OpenAI, OpenRouter, Ollama, or Offline Persona) -->
           <section class="card-section">
-            <h4>Strata Inference Backend</h4>
+            <h4>🤖 AI Inference Backend</h4>
+            <div class="chip-grid" id="ai-provider-chips" style="margin-bottom:8px">
+              <button class="chip active" data-ai-provider="strata">🖥️ Strata</button>
+              <button class="chip" data-ai-provider="groq">🚀 Groq</button>
+              <button class="chip" data-ai-provider="openai">⚡ OpenAI</button>
+              <button class="chip" data-ai-provider="openrouter">🌐 OpenRouter</button>
+              <button class="chip" data-ai-provider="ollama">🦙 Ollama</button>
+              <button class="chip" data-ai-provider="custom">🔧 Custom</button>
+            </div>
+            <div id="ai-connection-hint" class="sub-label" style="margin-bottom:8px;opacity:.85">Offline Persona active if no AI is connected. API keys stay only in this browser.</div>
             <label class="field">
-              <span>Host URL</span>
+              <span>API Base URL</span>
               <div class="row">
-                <input id="input-strata-url" type="text" value="http://192.168.1.36:47832" placeholder="http://192.168.1.36:47832" />
+                <input id="input-strata-url" type="text" value="http://192.168.1.36:47832" placeholder="https://api.groq.com/openai" />
                 <button id="btn-connect-strata" class="small-btn">Connect</button>
               </div>
             </label>
             <label class="field">
-              <span>API Key (optional, if Strata LAN auth is enabled)</span>
+              <span>API Key (stored locally in browser only)</span>
               <input id="input-api-key" type="password" placeholder="Optional Bearer token" autocomplete="off" />
             </label>
             <div class="row two-col">
@@ -540,9 +549,13 @@
                 </select>
               </label>
             </div>
+            <label class="field">
+              <span>Custom Model ID (optional override)</span>
+              <input id="input-model-custom" type="text" placeholder="e.g. llama-3.3-70b-versatile or gpt-4o-mini" autocomplete="off" />
+            </label>
             <label class="field inline-check">
               <input id="chk-use-proxy" type="checkbox" checked />
-              <span>Use local proxy (<code>/api/strata</code>, avoids CORS)</span>
+              <span>Use local proxy (<code>/api/strata</code>, local server only)</span>
             </label>
             <label class="field inline-check">
               <input id="chk-llm-cues" type="checkbox" checked />
@@ -681,6 +694,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=cues42"></script>
+  <script type="module" src="./app.js?v=cues43"></script>
 </body>
 </html>

@@ -10,7 +10,7 @@
  * - When Strata is offline (or times out): seamlessly draws from a large, curated
  *   non-repeating spoken-Finnish shuffle-bag corpus.
  */
-import { extractExpressionCues, EXPRESSION_CUE_MAP } from "./strata_client.js?v=cues3";
+import { extractExpressionCues, EXPRESSION_CUE_MAP } from "./strata_client.js?v=cues4";
 
 const EXTREME_REACTIONS = new Set(["scare", "rage", "doom", "manic", "meltdown"]);
 

@@ -1,9 +1,10 @@
 import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo31";
 import { SpeechEngine } from "./speech_engine.js?v=cues4";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
-import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues3";
+import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
-import { MumbleModeController } from "./mumble_mode.js?v=5";
+import { MumbleModeController } from "./mumble_mode.js?v=6";
+import { generateOfflineReply } from "./offline_responder.js?v=2";
 
 const appEl = document.getElementById("app");
 const canvas = document.getElementById("avatar-canvas");
@@ -31,10 +32,13 @@ const inputStrataUrl = document.getElementById("input-strata-url");
 const inputApiKey = document.getElementById("input-api-key");
 const btnConnectStrata = document.getElementById("btn-connect-strata");
 const selectModel = document.getElementById("select-model");
+const inputModelCustom = document.getElementById("input-model-custom");
 const selectReasoning = document.getElementById("select-reasoning");
 const chkUseProxy = document.getElementById("chk-use-proxy");
 const chkLlmCues = document.getElementById("chk-llm-cues");
 const inputSystemPrompt = document.getElementById("input-system-prompt");
+const aiConnectionHint = document.getElementById("ai-connection-hint");
+const aiProviderButtons = Array.from(document.querySelectorAll("[data-ai-provider]"));
 
 const selectVoice = document.getElementById("select-voice");
 const sliderRate = document.getElementById("slider-rate");
@@ -74,6 +78,7 @@ const strata = new StrataClient();
 const conversation = [];
 let activePreset = "feminine";
 let strataOnline = false;
+let isStaticHosting = false;
 // Synchronized chat-bubble reveal state so transcript text appears in lockstep with spoken TTS audio!
 let activeReplySync = null;
 let mumbleMode = null;
@@ -303,20 +308,171 @@ async function loadPreset(preset, { restoreSaved = true } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Strata Connection & Streaming Conversation
+// Universal OpenAI-Compatible AI Backend + Offline Persona Fallback
+// (Browser-only localStorage persistence; API keys are NEVER placed in #avatar= URLs!)
 // ---------------------------------------------------------------------------
-async function connectStrata() {
-  strata.baseUrl = inputStrataUrl.value.trim() || "http://192.168.1.36:47832";
+const AI_CONFIG_STORAGE_KEY = "qwen_avatar_ai_cfg_v1";
+
+function isPrivateLanHttpUrl(url) {
+  const u = (url || "").trim();
+  return /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|[a-z0-9-]+\.local\b)/i.test(u);
+}
+
+function setAiHint(text, tone = "neutral") {
+  if (!aiConnectionHint) return;
+  aiConnectionHint.textContent = text;
+  if (tone === "ok") {
+    aiConnectionHint.style.color = "#86efac";
+  } else if (tone === "warn") {
+    aiConnectionHint.style.color = "#fcd34d";
+  } else {
+    aiConnectionHint.style.color = "";
+  }
+}
+
+function highlightAiProviderChip(providerKey) {
+  for (const btn of aiProviderButtons) {
+    btn.classList.toggle("active", btn.dataset.aiProvider === providerKey);
+  }
+}
+
+function setSelectModelValue(modelId) {
+  if (!selectModel || !modelId) return;
+  const existing = Array.from(selectModel.options).find((o) => o.value === modelId);
+  if (!existing) {
+    const opt = document.createElement("option");
+    opt.value = modelId;
+    opt.textContent = modelId;
+    selectModel.appendChild(opt);
+  }
+  selectModel.value = modelId;
+}
+
+function syncStrataFromUI() {
+  const preset = AI_PROVIDER_PRESETS[strata.provider] || AI_PROVIDER_PRESETS.custom;
+  strata.baseUrl = (inputStrataUrl?.value || "").trim();
   strata.apiKey = inputApiKey ? inputApiKey.value.trim() : "";
-  strata.useProxy = chkUseProxy.checked;
+  strata.useProxy = isStaticHosting ? false : Boolean(chkUseProxy?.checked);
+  strata.strataExtras = strata.provider === "strata";
+  const customMod = inputModelCustom ? inputModelCustom.value.trim() : "";
+  strata.model = customMod || selectModel?.value || preset.defaultModel || "gpt-4o-mini";
+  strata.reasoningEffort = selectReasoning ? selectReasoning.value : "none";
+}
+
+function saveAiConfig() {
+  try {
+    const cfg = {
+      provider: strata.provider,
+      baseUrl: (inputStrataUrl?.value || "").trim(),
+      apiKey: inputApiKey ? inputApiKey.value.trim() : "",
+      model: selectModel?.value || "",
+      customModel: inputModelCustom ? inputModelCustom.value.trim() : "",
+      reasoning: selectReasoning ? selectReasoning.value : "none",
+      useProxy: isStaticHosting ? false : Boolean(chkUseProxy?.checked),
+      llmCues: chkLlmCues ? chkLlmCues.checked : true,
+      systemPrompt: inputSystemPrompt ? inputSystemPrompt.value : "",
+    };
+    window.localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+  } catch (_) {
+    // Ignore private-mode / quota localStorage errors
+  }
+}
+
+function loadSavedAiConfig() {
+  try {
+    const raw = window.localStorage.getItem(AI_CONFIG_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function applyAiProviderPreset(providerKey, { autoConnect = false, save = true } = {}) {
+  const key = AI_PROVIDER_PRESETS[providerKey] ? providerKey : "custom";
+  const preset = AI_PROVIDER_PRESETS[key];
+  strata.provider = key;
+  highlightAiProviderChip(key);
+
+  if (inputStrataUrl) {
+    if (key !== "custom") {
+      inputStrataUrl.value = preset.baseUrl;
+    } else if (Object.values(AI_PROVIDER_PRESETS).some((p) => p.baseUrl && p.baseUrl === inputStrataUrl.value.trim())) {
+      inputStrataUrl.value = "";
+    }
+    inputStrataUrl.placeholder = preset.baseUrl || "https://your-openai-compatible-host";
+  }
+  if (inputApiKey) {
+    inputApiKey.placeholder = preset.keyHint || "Optional Bearer token";
+  }
+  if (chkUseProxy) {
+    chkUseProxy.checked = !isStaticHosting && Boolean(preset.useProxy);
+  }
+  if (preset.defaultModel) {
+    if (selectModel) {
+      selectModel.innerHTML = "";
+      setSelectModelValue(preset.defaultModel);
+    }
+    if (inputModelCustom) inputModelCustom.value = "";
+  }
+  if (selectReasoning) {
+    selectReasoning.disabled = key !== "strata";
+  }
+
+  syncStrataFromUI();
+  if (save) saveAiConfig();
+
+  const needsKey = (key === "groq" || key === "openai" || key === "openrouter") && !strata.apiKey;
+  const mcErr = strata.getMixedContentError();
+  if (mcErr) {
+    setAiHint(`${mcErr} Offline Persona stays active.`, "warn");
+  } else if (needsKey) {
+    setAiHint(`Paste your ${preset.label} API key above, then click Connect — or chat now with Offline Persona.`, "neutral");
+  } else if (key === "ollama") {
+    setAiHint("Local Ollama selected (ensure OLLAMA_ORIGINS=* if accessed from a remote page). Click Connect or start chatting.", "neutral");
+  } else if (key === "custom") {
+    setAiHint("Enter any OpenAI-compatible API Base URL, optional API key, and model ID.", "neutral");
+  } else {
+    setAiHint(`${preset.label} selected. Click Connect to verify models.`, "neutral");
+  }
+
+  if (autoConnect && !needsKey && !mcErr && strata._cleanBaseUrl()) {
+    connectStrata();
+  }
+}
+
+async function connectStrata({ silent = false } = {}) {
+  syncStrataFromUI();
+  saveAiConfig();
+
+  const preset = AI_PROVIDER_PRESETS[strata.provider] || AI_PROVIDER_PRESETS.custom;
+  const mcErr = strata.getMixedContentError();
+  if (mcErr) {
+    strataOnline = false;
+    strataDot.className = "status-dot offline";
+    setAiHint(`${mcErr} Offline Persona stays active.`, "warn");
+    if (!silent) statusLabel.textContent = "Offline Persona · Connect HTTPS AI in Studio → AI";
+    return false;
+  }
+  if (!strata._cleanBaseUrl()) {
+    strataOnline = false;
+    strataDot.className = "status-dot offline";
+    setAiHint("Enter an OpenAI-compatible API Base URL, or chat right away with Offline Persona.", "neutral");
+    if (!silent) statusLabel.textContent = "Offline Persona · Ready to chat";
+    return false;
+  }
+
   strataDot.className = "status-dot";
-  statusLabel.textContent = `Connecting to ${strata.baseUrl}...`;
+  if (!silent) statusLabel.textContent = `Connecting to ${preset.label}...`;
+  setAiHint(`Connecting to ${strata._cleanBaseUrl()}...`, "neutral");
 
   try {
     const models = await strata.fetchModels();
     strataOnline = true;
     strataDot.className = "status-dot online";
-    if (models.length) {
+    if (models.length && selectModel) {
+      const preferred = (inputModelCustom?.value || "").trim() || strata.model || preset.defaultModel;
       selectModel.innerHTML = "";
       for (const id of models) {
         const opt = document.createElement("option");
@@ -324,16 +480,82 @@ async function connectStrata() {
         opt.textContent = id;
         selectModel.appendChild(opt);
       }
-      strata.model = models[0];
+      if (preferred && models.includes(preferred)) {
+        selectModel.value = preferred;
+      } else if (preset.defaultModel && models.includes(preset.defaultModel)) {
+        selectModel.value = preset.defaultModel;
+      } else {
+        selectModel.value = models[0];
+      }
+      syncStrataFromUI();
+      saveAiConfig();
       statusLabel.textContent = `Connected · ${strata.model}`;
+      setAiHint(`Connected to ${preset.label} · ${models.length} models loaded.`, "ok");
     } else {
-      statusLabel.textContent = `Connected to Strata (${strata.model})`;
+      statusLabel.textContent = `Connected · ${strata.model}`;
+      setAiHint(`Connected to ${preset.label} (${strata.model}).`, "ok");
     }
+    return true;
   } catch (err) {
     strataOnline = false;
     strataDot.className = "status-dot offline";
-    statusLabel.textContent = `Strata offline (${err.message}) · Demo animations active`;
+    const msg = err?.message || "Connection failed";
+    if (/HTTP 401|HTTP 403/i.test(msg)) {
+      setAiHint(`Auth failed (${msg}) — double-check your API key. Offline Persona remains active.`, "warn");
+    } else if (isStaticHosting && isPrivateLanHttpUrl(strata.baseUrl)) {
+      setAiHint("Private LAN host is unreachable from this browser — Offline Persona active. Pick Groq, OpenAI, or OpenRouter for live cloud AI.", "warn");
+    } else {
+      setAiHint(`Could not reach ${strata._cleanBaseUrl()} (${msg}) — Offline Persona active.`, "warn");
+    }
+    statusLabel.textContent = "Offline Persona · Ready to chat";
+    return false;
   }
+}
+
+function deliverOfflineReply(userText, assistantBubble, replySync) {
+  const offline = generateOfflineReply(userText, {
+    persona: activePreset,
+    lang: speech.lang,
+  });
+  replySync.done = true;
+  replySync.finalText = offline.cleanText || "(empty reply)";
+  if (offline.cleanText) {
+    conversation.push({ role: "assistant", content: offline.cleanText });
+  }
+
+  const hasSpokenTts =
+    speech.useLocalAudioTts ||
+    Boolean(speech._neuralLang?.()) ||
+    Boolean(window.speechSynthesis && speech.getVoices().length > 0);
+
+  if (hasSpokenTts && offline.beats.length) {
+    for (const beat of offline.beats) {
+      speech.enqueueSpeech(beat.text, { cues: beat.cues });
+    }
+    // Safety net: if speech synthesis never emits onstart (e.g. headless browser), reveal text cleanly
+    setTimeout(() => {
+      if (activeReplySync === replySync && !replySync.spokenStarted) {
+        assistantBubble.textContent = replySync.finalText;
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+        if (offline.beats[0]?.cues?.length) {
+          avatar.applyExpressionCues(offline.beats[0].cues, { duringSpeech: false });
+        }
+        activeReplySync = null;
+        if (appEl.dataset.state === "thinking") {
+          setAppState("idle", "Offline Persona · Ready to chat");
+        }
+      }
+    }, 900);
+  } else {
+    assistantBubble.textContent = replySync.finalText;
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    if (offline.beats[0]?.cues?.length) {
+      avatar.applyExpressionCues(offline.beats[0].cues, { duringSpeech: false });
+    }
+    if (activeReplySync === replySync) activeReplySync = null;
+    setAppState("idle", "Offline Persona · Ready to chat");
+  }
+  return offline.cleanText;
 }
 
 async function sendUserMessage(text) {
@@ -348,7 +570,13 @@ async function sendUserMessage(text) {
   conversation.push({ role: "user", content: clean });
   if (conversation.length > 20) conversation.splice(0, conversation.length - 20);
 
-  setAppState("thinking", `Thinking (${strata.model})...`);
+  syncStrataFromUI();
+  const preset = AI_PROVIDER_PRESETS[strata.provider] || AI_PROVIDER_PRESETS.custom;
+  const mcErr = strata.getMixedContentError();
+  const noBase = !strata._cleanBaseUrl();
+  const unreachableLanOnStatic = isStaticHosting && !strataOnline && isPrivateLanHttpUrl(strata.baseUrl);
+  const cloudNeedsKey = (strata.provider === "groq" || strata.provider === "openai" || strata.provider === "openrouter") && !strata.apiKey;
+
   const assistantBubble = appendMessage("assistant", "...");
   const replySync = {
     bubble: assistantBubble,
@@ -359,6 +587,23 @@ async function sendUserMessage(text) {
   };
   activeReplySync = replySync;
 
+  // Instant Offline Persona reply when no reachable external LLM is configured
+  if (mcErr || noBase || unreachableLanOnStatic || cloudNeedsKey) {
+    if (cloudNeedsKey) {
+      setAiHint(`Add your ${preset.label} API key in Studio → AI for live LLM replies (Offline Persona answered).`, "neutral");
+    } else if (mcErr) {
+      setAiHint(`${mcErr} Offline Persona answered.`, "warn");
+    } else if (unreachableLanOnStatic) {
+      setAiHint("Offline Persona active — connect Groq, OpenAI, OpenRouter, or Ollama in Studio → AI for live LLM replies.", "neutral");
+    }
+    strataOnline = false;
+    strataDot.className = "status-dot offline";
+    setAppState("thinking", "Offline Persona...");
+    return deliverOfflineReply(clean, assistantBubble, replySync);
+  }
+
+  setAppState("thinking", `Thinking (${strata.model})...`);
+
   const baseSys = inputSystemPrompt.value.trim();
   const sysContent = (!chkLlmCues || chkLlmCues.checked)
     ? `${baseSys}\n\n${LLM_EXPRESSION_PROMPT_GUIDE}`
@@ -368,25 +613,19 @@ async function sendUserMessage(text) {
     ...conversation,
   ];
 
-  strata.baseUrl = inputStrataUrl.value.trim();
-  strata.apiKey = inputApiKey ? inputApiKey.value.trim() : "";
-  strata.useProxy = chkUseProxy.checked;
-  strata.model = selectModel.value || strata.model;
-  strata.reasoningEffort = selectReasoning ? selectReasoning.value : "none";
-
   try {
     const reply = await strata.streamChat(messages, {
       onToken: (partial) => {
         // Keep chat synced with spoken voice: don't dump text 3s ahead of TTS audio!
         // If TTS is unavailable, stream directly as fallback.
-        const ttsAvailable = speech.useLocalAudioTts || Boolean(speech._neuralLang?.()) || Boolean(window.speechSynthesis);
+        const ttsAvailable = speech.useLocalAudioTts || Boolean(speech._neuralLang?.()) || Boolean(window.speechSynthesis && speech.getVoices().length > 0);
         if (!ttsAvailable) {
           assistantBubble.textContent = partial || "...";
           chatMessages.scrollTop = chatMessages.scrollHeight;
         }
       },
       onSentence: (sentence, cues = []) => {
-        const ttsAvailable = speech.useLocalAudioTts || Boolean(speech._neuralLang?.()) || Boolean(window.speechSynthesis);
+        const ttsAvailable = speech.useLocalAudioTts || Boolean(speech._neuralLang?.()) || Boolean(window.speechSynthesis && speech.getVoices().length > 0);
         if (sentence) {
           speech.enqueueSpeech(sentence, { cues });
           if (!ttsAvailable && cues.length) {
@@ -414,15 +653,17 @@ async function sendUserMessage(text) {
     });
     strataOnline = true;
     strataDot.className = "status-dot online";
+    setAiHint(`Connected to ${preset.label} (${strata.model}).`, "ok");
     return reply;
   } catch (err) {
-    if (activeReplySync === replySync) activeReplySync = null;
-    if (err.name === "AbortError") return;
+    if (err.name === "AbortError") {
+      if (activeReplySync === replySync) activeReplySync = null;
+      return;
+    }
     strataOnline = false;
     strataDot.className = "status-dot offline";
-    const errMsg = `Could not reach Strata at ${strata.baseUrl}: ${err.message}`;
-    assistantBubble.textContent = errMsg;
-    setAppState("idle", "Strata unreachable · Check host/port");
+    setAiHint(`Backend unreachable (${err.message}) — replied with Offline Persona.`, "warn");
+    return deliverOfflineReply(clean, assistantBubble, replySync);
   }
 }
 
@@ -456,9 +697,13 @@ function buildAppearanceSliders() {
 // Wire UI Events
 // ---------------------------------------------------------------------------
 const DEFAULT_PROMPTS = {
-  fi: "Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja, joka toimii paikallisesti Stratalla. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).",
-  en: "You are a warm, witty, lifelike 3D voice assistant running locally on Strata. Keep replies concise and natural for spoken conversation (1 to 3 sentences, no markdown formatting or bullet lists).",
+  fi: "Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).",
+  en: "You are a warm, witty, lifelike 3D voice assistant. Keep replies concise and natural for spoken conversation (1 to 3 sentences, no markdown formatting or bullet lists).",
 };
+const LEGACY_PROMPTS = new Set([
+  "Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja, joka toimii paikallisesti Stratalla. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).",
+  "You are a warm, witty, lifelike 3D voice assistant running locally on Strata. Keep replies concise and natural for spoken conversation (1 to 3 sentences, no markdown formatting or bullet lists).",
+]);
 
 function applyLanguage(langCode) {
   const isFi = langCode.toLowerCase().startsWith("fi");
@@ -470,12 +715,12 @@ function applyLanguage(langCode) {
 
   // Switch system prompt automatically if it's still one of our built-in defaults
   const curPrompt = inputSystemPrompt.value.trim();
-  if (!curPrompt || curPrompt === DEFAULT_PROMPTS.fi || curPrompt === DEFAULT_PROMPTS.en) {
+  if (!curPrompt || curPrompt === DEFAULT_PROMPTS.fi || curPrompt === DEFAULT_PROMPTS.en || LEGACY_PROMPTS.has(curPrompt)) {
     inputSystemPrompt.value = isFi ? DEFAULT_PROMPTS.fi : DEFAULT_PROMPTS.en;
   }
   inputText.placeholder = isFi
-    ? "Puhu tai kirjoita viesti Stratalle..."
-    : "Speak or type a message to Strata...";
+    ? "Puhu tai kirjoita viesti..."
+    : "Speak or type a message...";
 
   // Select Satu automatically for Finnish, or best English voice for English!
   const best = speech.pickBestVoice(activePreset === "feminine");
@@ -539,12 +784,24 @@ btnClearChat.addEventListener("click", () => {
   chatMessages.innerHTML = "";
 });
 
-btnConnectStrata.addEventListener("click", connectStrata);
-selectModel.addEventListener("change", () => { strata.model = selectModel.value; });
-if (selectReasoning) {
-  selectReasoning.addEventListener("change", () => { strata.reasoningEffort = selectReasoning.value; });
+btnConnectStrata.addEventListener("click", () => connectStrata({ silent: false }));
+for (const btn of aiProviderButtons) {
+  btn.addEventListener("click", () => {
+    applyAiProviderPreset(btn.dataset.aiProvider, { autoConnect: true, save: true });
+  });
 }
-chkUseProxy.addEventListener("change", () => { strata.useProxy = chkUseProxy.checked; });
+const onAiInputChanged = () => {
+  syncStrataFromUI();
+  saveAiConfig();
+};
+if (inputStrataUrl) inputStrataUrl.addEventListener("change", onAiInputChanged);
+if (inputApiKey) inputApiKey.addEventListener("change", onAiInputChanged);
+if (inputModelCustom) inputModelCustom.addEventListener("input", onAiInputChanged);
+selectModel.addEventListener("change", onAiInputChanged);
+if (selectReasoning) selectReasoning.addEventListener("change", onAiInputChanged);
+chkUseProxy.addEventListener("change", onAiInputChanged);
+if (chkLlmCues) chkLlmCues.addEventListener("change", onAiInputChanged);
+if (inputSystemPrompt) inputSystemPrompt.addEventListener("change", onAiInputChanged);
 
 selectVoice.addEventListener("change", () => { speech.voiceURI = selectVoice.value; });
 sliderRate.addEventListener("input", () => {
@@ -2385,9 +2642,50 @@ async function boot() {
     applyNeuralTts();
   }
 
-  if (isStaticMode) {
+  isStaticHosting = isStaticMode;
+  if (isStaticHosting) {
     strata.useProxy = false;
-    if (chkUseProxy) chkUseProxy.checked = false;
+    if (chkUseProxy) {
+      chkUseProxy.checked = false;
+      chkUseProxy.disabled = true;
+    }
+  }
+
+  // Restore browser-only AI backend configuration (never stored in shareable #avatar= URLs!)
+  const savedAi = loadSavedAiConfig();
+  if (savedAi) {
+    const prov = AI_PROVIDER_PRESETS[savedAi.provider] ? savedAi.provider : "strata";
+    strata.provider = prov;
+    highlightAiProviderChip(prov);
+    const preset = AI_PROVIDER_PRESETS[prov];
+    if (inputStrataUrl && typeof savedAi.baseUrl === "string") {
+      inputStrataUrl.value = savedAi.baseUrl;
+    }
+    if (inputApiKey) {
+      if (typeof savedAi.apiKey === "string") inputApiKey.value = savedAi.apiKey;
+      inputApiKey.placeholder = preset.keyHint || "Optional Bearer token";
+    }
+    if (savedAi.model) setSelectModelValue(savedAi.model);
+    if (inputModelCustom && typeof savedAi.customModel === "string") {
+      inputModelCustom.value = savedAi.customModel;
+    }
+    if (selectReasoning) {
+      if (savedAi.reasoning) selectReasoning.value = savedAi.reasoning;
+      selectReasoning.disabled = prov !== "strata";
+    }
+    if (chkUseProxy && !isStaticHosting && typeof savedAi.useProxy === "boolean") {
+      chkUseProxy.checked = savedAi.useProxy;
+    }
+    if (chkLlmCues && typeof savedAi.llmCues === "boolean") {
+      chkLlmCues.checked = savedAi.llmCues;
+    }
+    if (inputSystemPrompt && typeof savedAi.systemPrompt === "string" && savedAi.systemPrompt.trim()) {
+      inputSystemPrompt.value = savedAi.systemPrompt;
+    }
+    syncStrataFromUI();
+  } else {
+    highlightAiProviderChip("strata");
+    syncStrataFromUI();
   }
 
   if (shared) {
@@ -2404,12 +2702,26 @@ async function boot() {
     if (saved) syncUrlWithPayload(saved);
   }
 
-  if (isStaticMode) {
+  const presetNow = AI_PROVIDER_PRESETS[strata.provider] || AI_PROVIDER_PRESETS.custom;
+  const needsKeyNow = (strata.provider === "groq" || strata.provider === "openai" || strata.provider === "openrouter") && !strata.apiKey;
+  const shouldAutoConnect = isStaticHosting
+    ? Boolean(savedAi && strata._cleanBaseUrl() && !strata.getMixedContentError() && !isPrivateLanHttpUrl(strata.baseUrl) && !needsKeyNow)
+    : Boolean(strata._cleanBaseUrl() && !strata.getMixedContentError() && !needsKeyNow);
+
+  if (shouldAutoConnect) {
+    connectStrata({ silent: true });
+  } else {
     strataOnline = false;
     strataDot.className = "status-dot offline";
-    statusLabel.textContent = "Ready · Browser voice & Mumble Mode active";
-  } else {
-    connectStrata();
+    if (isStaticHosting) {
+      setAiHint("Offline Persona active — chat immediately, or pick Groq, OpenAI, OpenRouter, or Ollama above for live AI!", "neutral");
+      statusLabel.textContent = "Ready · Offline Persona & Voice active";
+    } else if (needsKeyNow) {
+      setAiHint(`Add your ${presetNow.label} API key above to connect — Offline Persona active meanwhile.`, "neutral");
+      statusLabel.textContent = "Ready · Offline Persona & Voice active";
+    } else {
+      statusLabel.textContent = "Ready · Offline Persona & Voice active";
+    }
   }
 }
 
