@@ -527,6 +527,22 @@ def theta_grid_nonuniform(n_cols=112):
     return np.concatenate([th_neg, th_pos[:-1]])
 
 
+# Hairstyles: key -> (object name, builder base style, extra on top of that base).
+# Every style is one of four card builders ("long", "medium", "short", "slick"), some with an extra
+# part added (build_head_mesh._build_hair_cap_and_strands). The base also decides which painted
+# hair-root mask and which hairline the style uses.
+HAIR_STYLES = {
+    "long":     ("Hair_Long_Flowing",   "long",   None),
+    "xlong":    ("Hair_Long_Extra",     "long",   "xlong"),
+    "medium":   ("Hair_Medium_Layered", "medium", None),
+    "bangs":    ("Hair_Medium_Bangs",   "medium", "bangs"),
+    "short":    ("Hair_Short_Modern",   "short",  None),
+    "slick":    ("Hair_Slick_Back",     "slick",  None),
+    "ponytail": ("Hair_Slick_Ponytail", "slick",  "ponytail"),
+    "bun":      ("Hair_Slick_Bun",      "slick",  "bun"),
+}
+HAIR_OBJECT_NAMES = tuple(name for name, _, _ in HAIR_STYLES.values())
+
 # Hair card atlas: this many strand tiles side by side along U
 # (generate_textures.HAIR_CARD_VARIANTS paints them, build_head_mesh.add_ribbon maps cards onto them)
 HAIR_ATLAS_TILES = 5

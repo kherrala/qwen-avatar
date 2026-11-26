@@ -33,12 +33,24 @@ const VISEME_NAMES = [
   "viseme_aa", "viseme_E", "viseme_I", "viseme_O", "viseme_U",
 ];
 
+// Keep in step with HAIR_STYLES in blender/scripts/avatar_anatomy.py
 export const HAIR_STYLE_MESHES = {
   long: "Hair_Long_Flowing",
+  xlong: "Hair_Long_Extra",
   medium: "Hair_Medium_Layered",
+  bangs: "Hair_Medium_Bangs",
   short: "Hair_Short_Modern",
   slick: "Hair_Slick_Back",
+  ponytail: "Hair_Slick_Ponytail",
+  bun: "Hair_Slick_Bun",
   none: null,
+};
+
+// Which of the four base cuts a style is built on: it shares that cut's hairline, and with it the
+// painted hair-root mask on the scalp skin
+const HAIR_STYLE_BASE = {
+  long: "long", xlong: "long", medium: "medium", bangs: "medium",
+  short: "short", slick: "slick", ponytail: "slick", bun: "slick",
 };
 
 export const BEARD_STYLE_MESHES = {
@@ -1760,7 +1772,10 @@ export class AvatarController {
               } else {
                 // Clone per hair style so each length gets tailored Multi-Zone Verlet physics, live 3D sculpting & silky shading!
                 const fullName = `${obj.name} ${obj.parent ? obj.parent.name : ""}`;
-                const flexVal = fullName.includes("Long") ? 1.00
+                // (a ponytail swings almost like long hair, a bun hardly at all)
+                const flexVal = fullName.includes("Ponytail") ? 0.85
+                  : fullName.includes("Bun") ? 0.10
+                  : fullName.includes("Long") ? 1.00
                   : fullName.includes("Medium") ? 0.72
                   : fullName.includes("Slick") ? 0.26
                   : 0.22;
@@ -5551,8 +5566,8 @@ export class AvatarController {
     // Anatomical follow-through: lids track the eyeball, soft tissue lags the skull (uses last frame's rig pose)
     // Painted hair roots follow the active hairline and the scalp's (animated) root colour
     const rootSel = this.hairRootUniforms.uHairRootSel.value;
-    const hairStyle = this.activeHairStyle;
-    rootSel.set(hairStyle === "long" ? 1 : 0, hairStyle === "medium" ? 1 : 0, hairStyle === "short" ? 1 : 0, hairStyle === "slick" ? 1 : 0);
+    const hairBase = HAIR_STYLE_BASE[this.activeHairStyle];
+    rootSel.set(hairBase === "long" ? 1 : 0, hairBase === "medium" ? 1 : 0, hairBase === "short" ? 1 : 0, hairBase === "slick" ? 1 : 0);
     if (this.scalpMaterials[0]) this.hairRootUniforms.uHairRootColor.value.copy(this.scalpMaterials[0].color);
 
     // Full-face organic micro-expressions across every facial muscle group (speech prosody + idle life!)

@@ -14,15 +14,10 @@ PROJECT_ROOT = os.path.normpath(os.path.join(SCRIPT_DIR, "..", ".."))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+import avatar_anatomy as ana
 import generate_textures as gentex
 
-HAIR_OBJECTS = {
-    "short":  "Hair_Short_Modern",
-    "slick":  "Hair_Slick_Back",
-    "medium": "Hair_Medium_Layered",
-    "long":   "Hair_Long_Flowing",
-    "none":   None,
-}
+HAIR_OBJECTS = {**{key: name for key, (name, _, _) in ana.HAIR_STYLES.items()}, "none": None}
 
 BEARD_OBJECTS = {
     "full":    "FacialHair_Beard_Trimmed",
@@ -105,7 +100,7 @@ def configure_avatar(
 
     # 2. Switch active hairstyle & 3D facial hair visibility
     target_hair = HAIR_OBJECTS.get(hair_style, "Hair_Long_Flowing")
-    for h_obj_name in ("Hair_Short_Modern", "Hair_Slick_Back", "Hair_Medium_Layered", "Hair_Long_Flowing"):
+    for h_obj_name in ana.HAIR_OBJECT_NAMES:
         obj = bpy.data.objects.get(h_obj_name)
         if obj:
             vis = (h_obj_name == target_hair)

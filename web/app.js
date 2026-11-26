@@ -1,4 +1,4 @@
-import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo32";
+import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo33";
 import { SpeechEngine } from "./speech_engine.js?v=cues4";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
@@ -237,7 +237,7 @@ async function loadPreset(preset, { restoreSaved = true } = {}) {
   btnPresetFem.classList.toggle("active", preset === "feminine");
   btnPresetMasc.classList.toggle("active", preset === "masculine");
 
-  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=16" : "/assets/avatar_default.glb?v=16";
+  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=17" : "/assets/avatar_default.glb?v=17";
   // Set clean default hair, color, beard & makeup for the chosen preset (all live-switchable afterwards!)
   const defHair   = preset === "masculine" ? "short" : "long";
   const defColor  = preset === "masculine" ? "dark_brown" : "chestnut";
@@ -1663,8 +1663,8 @@ function randomizeCharacter() {
 
   // Distinct 3D Hair Silhouette (Style + Volume + Length + Wave/Curl!)
   const hairPool = isMasc
-    ? ["short", "slick", "medium", "short", "slick", "none"]
-    : ["long", "medium", "short", "slick", "long", "medium"];
+    ? ["short", "slick", "medium", "short", "slick", "none", "bun"]
+    : ["long", "medium", "short", "slick", "long", "medium", "xlong", "bangs", "ponytail", "bun"];
   const pickedHairStyle = pick(hairPool);
   const hairShape = {
     volume: randRange(-0.18, 0.40),

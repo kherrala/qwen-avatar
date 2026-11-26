@@ -1702,8 +1702,11 @@ def build_facial_hair(col_avatar, head_obj, visible=False):
 # ---------------------------------------------------------------------------
 # 7. Configurable Real-Time Hairstyles (Lush Feminine Default + Medium + Short)
 # ---------------------------------------------------------------------------
-def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
+def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True, extra=None):
     """
+    style: the base cut ("long", "medium", "short", "slick"); extra: an optional part on top of it
+    ("xlong" = past the shoulders, "bangs" = fringe over the forehead, "ponytail", "bun").
+
     Salon-quality 3-tier real-time hair groom:
       Tier 1: Solid dark-root scalp cap (material slot 1 -> zero bald holes on crown!)
       Tier 2: Multi-layered narrower flowing hair locks with true curved side-part,
@@ -1907,6 +1910,9 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
         n_layers, n_cards, base_len, card_w, n_segs = 4, 46, 0.160, 0.021, 12
     else:  # long lush salon-layered feminine style
         n_layers, n_cards, base_len, card_w, n_segs = 4, 54, 0.245, 0.023, 15
+    if extra == "xlong":
+        # The same cut grown out past the shoulders
+        base_len, n_segs = 0.335, 20
 
     # Exact anatomical masculine hairline Z(ath) for short/slick styles (evaluated DIRECTLY on the real head mesh!)
     def short_hairline_z(ath_val):
@@ -2191,6 +2197,8 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
     # occiput, and nape of neck) — all aligned cohesively in parallel (ZERO cross-angled intersecting sheets!)
     if style in ("long", "medium"):
         z_bottom_target = -0.168 if style == "long" else -0.096
+        if extra == "xlong":
+            z_bottom_target = -0.212
         inner_tiers = [
             # (z_root_lo, z_root_hi, ath_min, n_cards_t, loft_root, loft_hang, width_t, roll_max, len_frac, hug_neck)
             (-0.032,  0.004, 1.68, 36, 0.0022, 0.0060, 0.027, 0.06, 0.88, 0.72),  # Deep nape under-hair!
@@ -2214,7 +2222,7 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                 # Coherent wave phase by azimuth `th_r` so inner & outer locks flow cleanly TOGETHER!
                 w_ph = th_r * 2.2 + float(rng.uniform(-0.20, 0.20))
                 w_amp = 0.0016 + 0.0008 * (t_idx / 4.0)
-                n_s_in = 11 if style == "long" else 9
+                n_s_in = 14 if extra == "xlong" else (11 if style == "long" else 9)
 
                 # Precompute gravity hang anchor at widest skull equator (z ~ 0.015) so side hair
                 # falls straight downward by gravity instead of bending inward into the cheeks/jaw!
@@ -2312,6 +2320,91 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
             w_bang = float(rng.uniform(0.0125, 0.0185))
             add_ribbon(spine, normals, w_bang, arch_scale=0.0014, shed=False)
 
+    # --- Extras on top of the base cut ---
+    if extra == "bangs":
+        # Fringe: three staggered rows rooted just behind the front hairline, combed forward and down
+        # over the forehead to the brows, a little longer toward the temples. Inner row first, each
+        # further row sits higher off the forehead and ends lower.
+        for row in range(3):
+            n_fringe = 24 - 2 * row
+            for i in range(n_fringe):
+                u = -1.0 + 2.0 * ((i + 0.5 + float(rng.uniform(-0.25, 0.25))) / n_fringe)
+                th_f = u * 0.80
+                z_root = 0.107 - 0.015 * (u * u) + 0.0035 * row + float(rng.uniform(-0.002, 0.002))
+                z_tip = 0.047 - 0.011 * (u * u) - 0.0030 * row + float(rng.uniform(-0.003, 0.003))
+                spine, normals = [], []
+                n_s = 8
+                for si in range(n_s):
+                    fs = si / (n_s - 1)
+                    z_cur = z_root + (z_tip - z_root) * (fs ** 0.92)
+                    # Out of the scalp, a soft bulge over the brow of the skull, back toward the forehead at the tip
+                    loft = (-0.0010 * (1.0 - ana.smoothstep(0.0, 0.2, fs))
+                            + (0.0030 + 0.0016 * row + 0.0042 * math.sin(math.pi * min(fs * 0.9, 1.0))) * ana.smoothstep(0.04, 0.3, fs))
+                    p, out_n = head_surface_pt(th_f + 0.03 * u * fs, z_cur, loft)
+                    spine.append(p)
+                    normals.append(out_n)
+                add_ribbon(spine, normals, float(rng.uniform(0.014, 0.019)), arch_scale=0.0012,
+                           roll_rad=float(rng.uniform(-0.05, 0.05)), variant=CARD_LAYERED, tip=0.6, shed=False)
+
+    if extra == "ponytail":
+        # Tail: a bundle of long cards tied at the back of the crown. It leaves the tie pointing up and
+        # back, arcs over within a few centimetres and hangs down behind the neck; pinched at the tie,
+        # fullest a third of the way down, thinning toward the ends.
+        tie, tie_n = head_surface_pt(math.pi, 0.066, 0.006)
+        up = Vector((0.0, 0.0, 1.0))
+        across = Vector((1.0, 0.0, 0.0))
+        lean0 = math.atan2((tie_n + 0.45 * up).z, (tie_n + 0.45 * up).y)   # direction in the Y-Z plane at the tie
+        n_tail = 56
+        for i in range(n_tail):
+            around = 2.0 * math.pi * (i + float(rng.uniform(-0.3, 0.3))) / n_tail
+            depth = 0.35 + 0.65 * math.sqrt(float(rng.uniform(0.0, 1.0)))        # how far out in the bundle this lock lies
+            length = float(rng.uniform(0.200, 0.265))
+            n_s = 16
+            centre = tie.copy()
+            spine, normals = [], []
+            for si in range(n_s):
+                fs = si / (n_s - 1)
+                s = fs * length
+                lean = lean0 + (-0.5 * math.pi - lean0) * ana.smoothstep(0.0, 0.065, s)
+                axis = Vector((0.0, math.cos(lean), math.sin(lean)))
+                if si > 0:
+                    centre = centre + axis * (length / (n_s - 1))
+                radial = across * math.cos(around) + axis.cross(across) * math.sin(around)
+                girth = 0.0050 + 0.0165 * (math.sin(math.pi * min(0.12 + 0.80 * fs, 1.0)) ** 0.7)
+                sway = 0.0022 * math.sin(fs * 5.0 + around * 2.0) * fs
+                spine.append(centre + radial * (girth * depth) + across * sway)
+                normals.append(radial)
+            add_ribbon(spine, normals, float(rng.uniform(0.012, 0.017)), arch_scale=0.0014,
+                       roll_rad=float(rng.uniform(-0.25, 0.25)), variant=CARD_BODY if i % 3 else CARD_LAYERED, tip=0.4, shed=False)
+
+    if extra == "bun":
+        # Bun: hair wound around a slightly flattened ball on the back of the crown. Each card is an arc
+        # of the winding, a third of the way around, drifting a little up or down as it goes.
+        seat, seat_n = head_surface_pt(math.pi, 0.090, 0.0)
+        centre = seat + seat_n * 0.020
+        e1 = Vector((1.0, 0.0, 0.0))
+        e2 = seat_n.cross(e1).normalized()
+        bun_r = 0.029
+        for band in range(7):
+            lat0 = math.radians(-48.0 + 21.0 * band)
+            n_arcs = 7 if band >= 5 else 11
+            for a_i in range(n_arcs):
+                lon0 = 2.0 * math.pi * (a_i + float(rng.uniform(0.0, 1.0))) / n_arcs
+                sweep = float(rng.uniform(1.8, 2.6)) * (1.0 if band % 2 == 0 else -1.0)
+                drift = float(rng.uniform(-0.16, 0.16))
+                shell = bun_r * (1.0 + float(rng.uniform(-0.03, 0.06)))
+                spine, normals = [], []
+                n_s = 9
+                for si in range(n_s):
+                    fs = si / (n_s - 1)
+                    lat = min(lat0 + drift * fs, math.radians(84.0))
+                    lon = lon0 + sweep * fs
+                    out = (e1 * math.cos(lon) + e2 * math.sin(lon)) * math.cos(lat) + seat_n * (0.82 * math.sin(lat))
+                    spine.append(centre + out * shell)
+                    normals.append(out.normalized())
+                add_ribbon(spine, normals, float(rng.uniform(0.011, 0.015)), arch_scale=0.0016,
+                           roll_rad=float(rng.uniform(-0.06, 0.06)), variant=CARD_BODY, tip=0.7, shed=False)
+
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name + "_Mesh")
     bm.to_mesh(mesh)
@@ -2328,11 +2421,8 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
 
 def build_hairstyles(col_avatar):
     col_hair = ensure_collection("Hairstyles", parent=col_avatar)
-    h_long  = _build_hair_cap_and_strands(col_hair, "Hair_Long_Flowing",   style="long",   visible=True)
-    h_med   = _build_hair_cap_and_strands(col_hair, "Hair_Medium_Layered", style="medium", visible=False)
-    h_short = _build_hair_cap_and_strands(col_hair, "Hair_Short_Modern",   style="short",  visible=False)
-    h_slick = _build_hair_cap_and_strands(col_hair, "Hair_Slick_Back",     style="slick",  visible=False)
-    return h_long, h_med, h_short, h_slick
+    return [_build_hair_cap_and_strands(col_hair, name, style=base, visible=(key == "long"), extra=extra)
+            for key, (name, base, extra) in ana.HAIR_STYLES.items()]
 
 
 # ---------------------------------------------------------------------------

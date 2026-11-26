@@ -1969,7 +1969,7 @@ def build_and_assign_materials(
     set_mat("FacialHair_Beard_Trimmed", mat_beard)
     set_mat("FacialHair_Beard_Goatee",  mat_beard)
     set_mat("FacialHair_Beard_Stubble", mat_stubble)
-    for h_name in ("Hair_Medium_Layered", "Hair_Short_Modern", "Hair_Long_Flowing", "Hair_Slick_Back"):
+    for h_name in ana.HAIR_OBJECT_NAMES:
         set_mat(h_name, mat_hair, 0)
         set_mat(h_name, mat_scalp, 1)
     set_mat("Avatar_Garment", mat_garm)

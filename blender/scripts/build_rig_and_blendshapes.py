@@ -149,7 +149,7 @@ def build_armature():
     for b_name in ("FacialHair_Beard_Trimmed", "FacialHair_Beard_Goatee", "FacialHair_Beard_Stubble"):
         bind_mesh_to_rig(b_name, head_weights)
     bind_mesh_to_rig("Avatar_Garment", rigid_bone("Chest"))
-    for h_name in ("Hair_Medium_Layered", "Hair_Short_Modern", "Hair_Long_Flowing", "Hair_Slick_Back"):
+    for h_name in ana.HAIR_OBJECT_NAMES:
         bind_mesh_to_rig(h_name, rigid_bone("Head"))
 
     # Parent eyes cleanly to Eye_L / Eye_R bones so gaze rotation works directly!
