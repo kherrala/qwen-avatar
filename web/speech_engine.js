@@ -447,22 +447,29 @@ export class SpeechEngine {
   _speakViaBrowserTTS(sentence, meta = null) {
     const utt = new SpeechSynthesisUtterance(sentence);
     utt.lang = this.lang;
-    utt.rate = this.rate;
 
     const voices = this.getVoices();
     const chosen = voices.find((v) => v.voiceURI === this.voiceURI) || this.pickBestVoice(this.gender !== "masculine");
     if (chosen) utt.voice = chosen;
 
-    // When on the masculine preset and the OS only offers a female/single Finnish voice (e.g. macOS Satu),
-    // shift Web Speech pitch down into a resonant masculine baritone register!
+    // For masculine preset: give a low, unhurried, sleazy baritone drawl!
+    // Drop pitch deeply when the OS only has a female/single Finnish voice (e.g. macOS Satu),
+    // and also lower native male voices slightly for a smoky, smug bass-baritone delivery.
     let effPitch = this.pitch;
-    if (this.gender === "masculine" && chosen && !this._isKnownMaleVoice(chosen)) {
-      const isFiFallback = (this.lang || "").toLowerCase().startsWith("fi") || this._isKnownFemaleVoice(chosen);
-      if (isFiFallback) {
-        effPitch = Math.max(0.42, Math.min(0.66, this.pitch * 0.62));
+    let effRate = this.rate;
+    if (this.gender === "masculine") {
+      effRate = Math.max(0.72, Math.min(1.35, this.rate * 0.90));
+      if (chosen && !this._isKnownMaleVoice(chosen)) {
+        const isFiFallback = (this.lang || "").toLowerCase().startsWith("fi") || this._isKnownFemaleVoice(chosen);
+        if (isFiFallback) {
+          effPitch = Math.max(0.28, Math.min(0.46, this.pitch * 0.48));
+        }
+      } else {
+        effPitch = Math.max(0.55, Math.min(0.84, this.pitch * 0.80));
       }
     }
     utt.pitch = effPitch;
+    utt.rate = effRate;
 
     let sawBoundary = false;
 

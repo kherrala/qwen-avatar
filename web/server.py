@@ -108,15 +108,16 @@ class AvatarProxyHandler(BaseHTTPRequestHandler):
             else:
                 voice = "Samantha"
 
-            # macOS ships only a female Finnish voice (Satu); shift formants + pitch cleanly into a deep
-            # masculine baritone via ffmpeg whenever Finnish masculine TTS is requested!
-            need_masc_fi_shift = lang.startswith("fi") and gender == "masculine"
+            # Apply smoky, low sleazy baritone formant + chest-bass EQ on masculine local TTS!
+            # (Finnish macOS Satu shifts ~0.67x down into deep baritone; English Daniel shifts ~0.88x.)
+            need_masc_shift = (gender == "masculine")
             ffmpeg_bin = shutil.which("ffmpeg") or ("/opt/homebrew/bin/ffmpeg" if os.path.isfile("/opt/homebrew/bin/ffmpeg") else None)
 
-            wpm = str(int(max(115, min(260, round(182 * rate)))))
+            base_wpm = 168 if gender == "masculine" else 182
+            wpm = str(int(max(115, min(260, round(base_wpm * rate)))))
             with tempfile.TemporaryDirectory() as tmpdir:
                 wav_path = os.path.join(tmpdir, "out.wav")
-                raw_wav = os.path.join(tmpdir, "raw.wav") if (need_masc_fi_shift and ffmpeg_bin) else wav_path
+                raw_wav = os.path.join(tmpdir, "raw.wav") if (need_masc_shift and ffmpeg_bin) else wav_path
                 # Direct native WAV synthesis via macOS say (~0.35s, skips ffmpeg subprocess overhead when not needed!)
                 res_wav = subprocess.run(
                     ["/usr/bin/say", "-v", voice, "-r", wpm, "--file-format=WAVE", "--data-format=LEI16@22050", "-o", raw_wav, text],
@@ -131,14 +132,14 @@ class AvatarProxyHandler(BaseHTTPRequestHandler):
                         check=True,
                         timeout=15,
                     )
-                if need_masc_fi_shift and ffmpeg_bin and raw_wav != wav_path:
-                    # Formant + pitch baritone conversion (~0.76x vocal-tract scale, tempo restored via atempo)
+                if need_masc_shift and ffmpeg_bin and raw_wav != wav_path:
+                    # Deep smoky sleazy baritone vocal-tract shift + warm chesty bass EQ + slight unhurried drawl
+                    if lang.startswith("fi"):
+                        af = "asetrate=22050*0.67,aresample=22050,atempo=1.38,equalizer=f=105:t=q:w=1.1:g=5.0,equalizer=f=240:t=q:w=1.3:g=2.5,lowpass=f=4800"
+                    else:
+                        af = "asetrate=22050*0.88,aresample=22050,atempo=1.08,equalizer=f=105:t=q:w=1.1:g=4.0,lowpass=f=5200"
                     subprocess.run(
-                        [
-                            ffmpeg_bin, "-y", "-loglevel", "error", "-i", raw_wav,
-                            "-af", "asetrate=22050*0.76,aresample=22050,atempo=1.315,equalizer=f=130:t=q:w=1.2:g=3.5",
-                            "-ar", "22050", "-ac", "1", wav_path,
-                        ],
+                        [ffmpeg_bin, "-y", "-loglevel", "error", "-i", raw_wav, "-af", af, "-ar", "22050", "-ac", "1", wav_path],
                         check=True,
                         timeout=15,
                     )

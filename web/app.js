@@ -1,5 +1,5 @@
 import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo31";
-import { SpeechEngine } from "./speech_engine.js?v=cues2";
+import { SpeechEngine } from "./speech_engine.js?v=cues3";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural1";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues3";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
@@ -269,10 +269,14 @@ async function loadPreset(preset) {
       selectVoice.value = best.voiceURI;
       speech.voiceURI = best.voiceURI;
     }
-    const targetPitch = preset === "feminine" ? 1.06 : 0.90;
+    const targetPitch = preset === "feminine" ? 1.06 : 0.76;
+    const targetRate  = preset === "feminine" ? 1.02 : 0.92;
     sliderPitch.value = String(targetPitch);
     valPitch.textContent = targetPitch.toFixed(2);
     speech.pitch = targetPitch;
+    sliderRate.value = String(targetRate);
+    valRate.textContent = targetRate.toFixed(2);
+    speech.rate = targetRate;
     if (typeof syncMumbleButtonUI === "function") syncMumbleButtonUI();
   } catch (err) {
     loadingText.textContent = `Failed to load avatar: ${err.message}`;
