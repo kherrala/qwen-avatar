@@ -116,6 +116,54 @@ export const FINNISH_MUMBLE_BANK = [
     ["Vesimittari pyörii taas kuin helikopterin roottori, kohta meillä on sisäuima-allas kellarissa!", ["surprised"]],
     ["Tämä talo vie minut ennenaikaiseen hautaan.", ["sad"]],
   ], "doom"),
+  makeItem("worry", "sad", "sigh", [
+    ["Pörssisähkö on taas huomenna taivaissa, ja juuri silloin tietysti joku päättää lämmittää saunan ja pestä kolme koneellista.", ["sad"]],
+    ["Maksetaan varmaan ensi kuussa tonni pelkästä lämpimästä vedestä.", ["skeptical", "sigh"]],
+  ]),
+  makeItem("worry", "thinking", "shakeNo", [
+    ["Kylpyhuoneen viemäri vetää taas niin hitaasti että kohta pitää ottaa pelastusliivit suihkuun.", ["skeptical"]],
+    ["Ja arvaapa kuka sitä lattiakaivoa saa kaivaa kumihanskat kädessä.", ["sad", "shake"]],
+  ]),
+  makeItem("worry", "sad", "sigh", [
+    ["Ensilumi tulee ennusteen mukaan huomenna eikä talvirenkaita ole vieläkään vaihdettu.", ["surprised"]],
+    ["Sitten taas liukastellaan kesärenkailla ja ihmetellään kun korjaamolla on kuukauden jono.", ["sad", "sigh"]],
+  ], "doom"),
+  makeItem("worry", "thinking", "sigh", [
+    ["Pakastin on täynnä jotain epämääräisiä muovirasioita ilman yhtäkään nimilappua.", ["skeptical"]],
+    ["Onko tuo bolognesea vuodelta kaksituhattakaksikymmentäyksi vai puolukkahilloa? Ei uskalla edes sulattaa.", ["sad", "sigh"]],
+  ]),
+  makeItem("worry", "sad", "sigh", [
+    ["Palovaroittimen paristo alkaa aivan varmasti piipata taas kolmelta aamuyöllä.", ["thinking"]],
+    ["Ei koskaan päivällä, aina keskellä syvintä unta.", ["sad", "sigh"]],
+  ]),
+  makeItem("worry", "thinking", "shakeNo", [
+    ["Taloyhtiön kokous on ensi viikolla ja taas puhutaan putkiremontista ja vastikkeen nostosta...", ["sad"]],
+    ["Kohta ei ole varaa ostaa edes kurkkua talvella.", ["sad", "shake"]],
+  ]),
+  makeItem("worry", "sad", "sigh", [
+    ["Rännit on taas täynnä syksyn lehtiä ja kohta vesi valuu suoraan kivijalkaan.", ["sad"]],
+    ["Sanoin siitä syyskuussa, sanoin lokakuussa, ja nyt on jo marraskuu.", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("worry", "thinking", "sigh", [
+    ["Eteisen lamppu välkkyy taas kuin jossain kauhuelokuvassa.", ["skeptical"]],
+    ["Kohta se pamahtaa kokonaan pimeäksi juuri kun kannan kuumaa kahvipannua.", ["sad", "sigh"]],
+  ]),
+  makeItem("worry", "sad", "sigh", [
+    ["Mihin ihmeeseen sen kahvinkeittimen takuukuitti katosi? Se oli minulla ihan varmasti tallessa siinä laatikossa.", ["surprised"]],
+    ["Heti kun joku laite menee rikki, kuitti katoaa toiseen ulottuvuuteen.", ["sad", "shake"]],
+  ]),
+  makeItem("worry", "thinking", "sigh", [
+    ["Vieraat tulee ylihuomenna, uuni on sisältä kuin hiilikaivos ja ikkunoista ei näe läpi...", ["sad"]],
+    ["Mutta ei hätää, minähän ehdin kyllä siivota yön pimeinä tunteina!", ["smirk", "sigh"]],
+  ]),
+  makeItem("worry", "sad", "sigh", [
+    ["Naapurin lehtipuhallin huutaa taas sunnuntaiaamuna seitsemältä, ihan kuin kukaan ei haluaisi nukkua.", ["angry"]],
+    ["Tässä korttelissa ei saa hetkenkään rauhaa.", ["sad", "sigh"]],
+  ]),
+  makeItem("worry", "thinking", "sigh", [
+    ["Katsottiinko me se mökin vesijohto varmasti tyhjäksi ennen pakkasia?", ["surprised", "gasp"]],
+    ["Jos siellä halkeaa putki talvella, minä en edes mene katsomaan sitä vahinkoa!", ["sad"]],
+  ], "doom"),
 
   // === ANGER & EXASPERATION (Ärtymys & kiukku) ===
   makeItem("anger", "angry", "eyeRoll", [
@@ -234,6 +282,102 @@ export const FINNISH_MUMBLE_BANK = [
     ["Ei mitään hätää, minä kyllä korjaan tämänkin. Ja tämän. Ja tuonkin vielä.", ["angry"]],
     ["Harrastan näköjään kotitöitä ihan ammattiurheilutasolla.", ["skeptical", "sigh"]],
   ]),
+  makeItem("anger", "angry", "eyeRoll", [
+    ["Kuka ihme jätti leipäpussin taas auki pöydälle?! Se ruisleipä on nyt niin kovaa että sillä voisi naulata tauluja seinään!", ["angry"]],
+    ["Yksi pieni pussinsulkija — onko se oikeasti liikaa vaadittu?!", ["puff", "eyeroll"]],
+  ], "rage"),
+  makeItem("anger", "angry", "shakeNo", [
+    ["Tiskikone on täytetty taas kuin joku olisi heitellyt lautasia pimeässä koripallokoriin!", ["angry"]],
+    ["Miten ihmeessä yksikään kulho ei voi olla oikein päin?!", ["angry", "shake"]],
+  ], "rage"),
+  makeItem("anger", "cheekPuff", "eyeRoll", [
+    ["Mikroaaltouunin sisäpuoli näyttää siltä kuin siellä olisi räjähtänyt italialainen ravintola!", ["angry", "gasp"]],
+    ["Se mikrokupu seisoo siinä vieressä ihan koristeena vai?!", ["skeptical", "eyeroll"]],
+  ], "meltdown"),
+  makeItem("anger", "angry", "sigh", [
+    ["Hammastahnatuubi on taas rutattu keskeltä ihan solmuun ja korkki pyörii lavuaarissa!", ["angry"]],
+    ["Asunko minä aikuisen ihmisen vai pesukarhun kanssa?!", ["skeptical", "shake"]],
+  ], "rage"),
+  makeItem("anger", "angry", "eyeRoll", [
+    ["Pyysin kaupasta YHDEN asian. Yhden! Ja sinä toit sipsejä, limsaa ja kolme erilaista sinappia — mutta et maitoa!", ["angry"]],
+    ["Miten se on edes tilastollisesti mahdollista?!", ["angry", "eyeroll"]],
+  ], "meltdown"),
+  makeItem("anger", "skeptical", "sigh", [
+    ["Tietenkin voi seisoa kymmenen minuuttia jääkaapin ovi selällään tuijottamassa hyllyjä.", ["skeptical"]],
+    ["Laitetaanko saman tien sähkölasku suoraan sinun tililtäsi?!", ["angry", "sigh"]],
+  ]),
+  makeItem("anger", "angry", "shakeNo", [
+    ["Neljäkymmentäviisi minuuttia vessassa puhelimen kanssa — ja sitten ihmetellään kun 'ei jää aikaa kotitöihin'!", ["angry"]],
+    ["Oletko kirjoittamassa väitöskirjaa siellä pöntöllä?!", ["skeptical", "eyeroll"]],
+  ], "rage"),
+  makeItem("anger", "cheekPuff", "sigh", [
+    ["Pakastepizzan laatikko on tungettu roskikseen kokonaisena taittamatta, joten koko sanko on nyt täynnä yhdestä pahvista!", ["angry"]],
+    ["Kaksi sekuntia sen taittamiseen! Kaksi sekuntia!", ["puff", "shake"]],
+  ]),
+  makeItem("anger", "angry", "eyeRoll", [
+    ["Voiveitsi jätetty leikkuulaudan reunalle 'jos vaikka teen vielä toisen leivän' — kello kahdeksalta aamulla!", ["skeptical"]],
+    ["Nyt on iltakahdeksan, joko se toinen leipä on tulossa?!", ["angry", "eyeroll"]],
+  ]),
+  makeItem("anger", "angry", "sigh", [
+    ["Suihkussa on nyt neljä tyhjää shampoopulloa rivissä kuin keilapallot, muttei kukaan saa yhtäkään roskiin!", ["angry"]],
+    ["Keräiletkö sinä niitä antiikiksi?!", ["skeptical", "shake"]],
+  ]),
+  makeItem("anger", "angry", "eyeRoll", [
+    ["Kahvikupin rinkula suoraan puupöydässä — ja lasinalunen on kirjaimellisesti kolmen sentin päässä!", ["angry"]],
+    ["Onko se lasinalunen liian pelottava käyttää?!", ["puff", "eyeroll"]],
+  ], "rage"),
+  makeItem("anger", "angry", "shakeNo", [
+    ["Kuka söi koko Oltermannin ja jätti pakettiin yhden läpinäkyvän siivun ettei tarvitsisi heittää käärettä roskiin?!", ["angry", "gasp"]],
+    ["Tuon läpi voi lukea sanomalehteä!", ["angry", "shake"]],
+  ], "meltdown"),
+  makeItem("anger", "angry", "sigh", [
+    ["Vieraat tulee tasan tunnin päästä, ja juuri nyt sinä päätit alkaa purkaa ja järjestellä ruuvilaatikkoa keittiön pöydällä?!", ["surprised"]],
+    ["Ihan täydellinen ajoitus taas kerran!", ["angry", "eyeroll"]],
+  ], "rage"),
+  makeItem("anger", "cheekPuff", "shakeNo", [
+    ["'En minä mitään sotkenut' — ja silti eteisestä olohuoneeseen johtaa selkeä kuravanan polku kuin satukirjassa!", ["skeptical"]],
+    ["Se valkoinen matto oli puhdas tasan kuusi tuntia!", ["angry", "shake"]],
+  ]),
+  makeItem("anger", "angry", "eyeRoll", [
+    ["Miksi kaukosäädin löytyy joka ikinen ilta joko sohvatyynyjen uumenista tai jääkaapin päältä?!", ["angry"]],
+    ["Pitäisikö siihen ruuvata ketju ja lukko?!", ["puff", "eyeroll"]],
+  ]),
+  makeItem("anger", "angry", "sigh", [
+    ["'Ai en huomannut että puhelin oli äänettömällä' — soitin sinulle kahdeksan kertaa kun olin kaupassa!", ["angry"]],
+    ["Mihin ihmeeseen sinä sitä tuhat euroa maksavaa puhelinta oikein käytät?!", ["angry", "shake"]],
+  ], "rage"),
+  makeItem("anger", "skeptical", "eyeRoll", [
+    ["WC-istuimen kansi on taas ylhäällä. Taas!", ["skeptical"]],
+    ["Painovoima toimii alaspäin, sen laskeminen ei vaadi kuntosalijäsenyyttä!", ["angry", "eyeroll"]],
+  ]),
+  makeItem("anger", "angry", "sigh", [
+    ["Tyhjä kahvipaketti takaisin kuivakaapissa! Mikä ihmeen fetissi tässä talossa on säilyttää tyhjiä pakkauksia?!", ["angry"]],
+    ["Jos en saa aamukahvia, tästä ei tule kiva päivä kenellekään!", ["angry"]],
+  ], "scare"),
+  makeItem("anger", "angry", "shakeNo", [
+    ["'Ei se rikki mennyt, se vain irtosi' — se kahva on kahtena kappaleena sinun kädessäsi!", ["skeptical"]],
+    ["Älä nyt vain liimaa sitä jeesusteipillä ja sano että se on parempi kuin uusi!", ["angry", "shake"]],
+  ]),
+  makeItem("anger", "cheekPuff", "eyeRoll", [
+    ["Kolme päivää sitten pyysin viemään ne pahvit kierrätykseen, ja nyt eteisessä on kokonainen pahvilinna!", ["angry"]],
+    ["Pitäisikö nostaa lippu salkoon ja julistaa se itsenäiseksi valtioksi?!", ["puff", "eyeroll"]],
+  ]),
+  makeItem("anger", "angry", "sigh", [
+    ["Pyykkikone on piipannut kaksikymmentä minuuttia ja sinä istut metrin päässä kuulokkeet korvilla!", ["angry"]],
+    ["Ne vaatteet ehtii kohta maatua sinne rumpuun!", ["angry", "sigh"]],
+  ]),
+  makeItem("anger", "angry", "shakeNo", [
+    ["Kuka laittoi valkoiset pyyhkeet ja uuden punaisen paidan samaan kuudenkympin pesuun?!", ["surprised", "gasp"]],
+    ["Meillä on nyt näköjään vaaleanpunainen sisustusteema koko kylpyhuoneessa!", ["angry"]],
+  ], "meltdown"),
+  makeItem("anger", "angry", "eyeRoll", [
+    ["Taas on jätetty työkaluja keskelle olohuoneen pöytää — ruuvimeisseli, mittanauha ja kuusi mysteeriruuvia!", ["angry"]],
+    ["Mistä ihmeestä nuo ruuvit edes jäi yli?!", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("anger", "angry", "sigh", [
+    ["Ai että 'minähän kuuntelin'? No toistapa sitten viimeinen lause jonka juuri sanoin!", ["skeptical"]],
+    ["Niin arvelinkin. Pelkkää tyhjää tuijotusta.", ["angry", "sigh"]],
+  ], "rage"),
 
   // === DRY PUNCHLINES & DEADPAN SNARK (Kuiva sarkasmi & loppukaneetit) ===
   makeItem("punchline", "smirk", "eyeRoll", [
@@ -373,6 +517,110 @@ export const FINNISH_MUMBLE_BANK = [
   makeItem("punchline", "smirk", "sigh", [
     ["Jos joskus kirjoitan muistelmani, sen nimi on 'Minähän sanoin — kolmiosainen teos'.", ["smirk"]],
     ["Ja jokainen luku alkaa syvällä huokauksella.", ["smirk", "sigh"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Kiitos tuhannesti kun kysyit tarvitseeko apua — juuri sillä sekunnilla kun sain viimeisen kattilan kuivattua!", ["soft_smile"]],
+    ["Ajoitus on kyllä puhdasta taidetta.", ["smirk", "eyeroll"]],
+  ], "manic"),
+  makeItem("punchline", "skeptical", "eyeRoll", [
+    ["On se kyllä ihmeellinen supervoima unohtaa kolme asiaa kymmenen metrin matkalla olohuoneesta keittiöön.", ["skeptical"]],
+    ["Tiedemiesten pitäisi tutkia tuota muistia.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("punchline", "smirk", "sigh", [
+    ["Rakastan sitä kun selität minulle minun oman alani asiat — odota hetki, haen vihkon ja kynän!", ["smirk"]],
+    ["Olin ihan hukassa ennen tätä ilmaista luentoa.", ["wink", "eyeroll"]],
+  ], "manic"),
+  makeItem("punchline", "skeptical", "sigh", [
+    ["Jos hyvistä aikomuksista jaettaisiin palkintoja, sinulla olisi jo Nobel ja kaksi Oscaria.", ["skeptical"]],
+    ["Harmi vain etteivät aikomukset tyhjennä tiskikonetta.", ["smirk", "sigh"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Ai sinulla oli rankka päivä ja olet väsynyt? Kerro toki lisää!", ["soft_smile"]],
+    ["Minähän en ole tänään tehnyt muuta kuin työt, kaupat, ruoan, pyykit ja tämän ilmaisen stand-upin.", ["smirk", "eyeroll"]],
+  ], "rage"),
+  makeItem("punchline", "skeptical", "shakeNo", [
+    ["Miten ihminen voi olla samanaikaisesti sekä 'ihan just valmis' että edelleen kalsareissa sohvalla?!", ["curious"]],
+    ["Kvanttifysiikkaa kotioloissa.", ["smirk", "shake"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Aivan mahtavaa, sinä ihan oikeasti nostit yhden paidan lattialta!", ["surprised"]],
+    ["Sytytetäänkö kynttilät ja soitetaan viulua tämän historiallisen hetken kunniaksi?", ["smirk", "eyeroll"]],
+  ], "manic"),
+  makeItem("punchline", "skeptical", "sigh", [
+    ["Kiitos kun huomautit että 'täällä on vähän pölyistä'. Olinkin juuri miettinyt minkä ihanan harrastuksen keksisin illaksi!", ["skeptical"]],
+    ["Onneksi meillä on laadunvalvoja talossa.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Joo joo, klassinen 'ei täällä jääkaapissa ole voita' — koska se oli yhden jogurttipurkin takana piilossa!", ["skeptical"]],
+    ["Jos se ei vilkuta ja huuda nimeäsi, sitä ei ole olemassa.", ["laugh", "eyeroll"]],
+  ], "manic"),
+  makeItem("punchline", "smirk", "sigh", [
+    ["Minä olen täysin rauhallinen. Tämä oikean silmäkulman nykiminen on vain pientä kasvojumppaa.", ["smirk"]],
+    ["Ei mitään syytä huoleen.", ["wink", "sigh"]],
+  ], "manic"),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Jos minä joskus sanon 'ei se mitään haittaa', suosittelen juoksemaan eikä uskomaan sanaakaan.", ["soft_smile"]],
+    ["Ihan vain ystävällisenä selviytymisvinkkinä.", ["smirk", "wink"]],
+  ]),
+  makeItem("punchline", "skeptical", "shakeNo", [
+    ["Minä en ole mikään kontrollifriikki — te muut vain teette kaiken väärin, hitaasti ja puolitiehen.", ["skeptical"]],
+    ["Se on ihan eri asia.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Kiitos kun neuvoit sohvalta miten imuria kannattaa työntää. Haluaisitko kenties näyttää ihan käytännössä?", ["curious"]],
+    ["Ei vai? No niinpä tietenkin.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("punchline", "skeptical", "sigh", [
+    ["Tuo 'jätän tämän vain hetkeksi tähän tuolille' täyttää ensi viikolla puoli vuotta.", ["skeptical"]],
+    ["Pitäisikö sille ostaa pieni kakku ja kynttilä?", ["smirk", "sigh"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Ihanaa että sinulla on niin vahva mielipide siitä mitä syödään — varsinkin kun et ole kuorinut yhtäkään perunaa tällä vuosikymmenellä.", ["smirk"]],
+    ["Gourmet-kriitikko omassa olohuoneessa.", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("punchline", "smirk", "sigh", [
+    ["Ai että 'miksi minä olen näin kireä'? Varmaan siksi että olen pitänyt tätä koko sivilisaatiota kasassa pelkällä kofeiinilla ja raivolla!", ["angry"]],
+    ["Mutta hyvää huomenta sinullekin.", ["smirk", "sigh"]],
+  ], "rage"),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["On se kyllä kunnia saada toimia yhtä aikaa sihteerinä, keittiömestarina ja kadonneiden tavaroiden etsivätoimistona.", ["smirk"]],
+    ["Ja kaikki vielä ihan pro bono!", ["laugh", "eyeroll"]],
+  ], "manic"),
+  makeItem("punchline", "skeptical", "sigh", [
+    ["Laitoin uuden roskapussin sankoon. Voit ihailla tätä insinööritaidon ihmettä turvallisen välimatkan päästä.", ["skeptical"]],
+    ["Ettei vain käy mitään vahinkoa.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Ai 'et tiennyt että vessapaperia tarvitaan'? Niin, sehän onkin tunnetusti harvinainen sesonkituote.", ["skeptical"]],
+    ["Ensi kerralla tehdään varmaan viisivuotissuunnitelma.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("punchline", "smirk", "sigh", [
+    ["Onneksi minulla on rautainen huumorintaju — muuten olisin jo lähtenyt yksisuuntaisella lipulla Kanarialle.", ["smirk"]],
+    ["Ehkä katson ne lennot silti ihan varmuuden vuoksi.", ["wink", "sigh"]],
+  ]),
+  makeItem("punchline", "skeptical", "shakeNo", [
+    ["Hienosti suunniteltu! Enää puuttuu se kaikkein vaikein osuus eli itse tekeminen.", ["skeptical"]],
+    ["Ilmoita sitten kun päästään toteutusvaiheeseen.", ["smirk", "shake"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Älä suotta kiirehdi, eihän me olla vasta kuin vartin myöhässä ja minä olen seissyt eteisessä takki päällä puoli tuntia!", ["angry"]],
+    ["Laita toki vielä kengännauhat oikein hartaudella.", ["smirk", "eyeroll"]],
+  ], "rage"),
+  makeItem("punchline", "smirk", "sigh", [
+    ["Sanoin kyllä että 'ihan sama minne mennään syömään', mutta me molemmat tiedämme että väärästä vastauksesta seuraa jäätävä hiljaisuus torstaihin asti.", ["smirk"]],
+    ["Valitse viisaasti.", ["wink", "sigh"]],
+  ], "manic"),
+  makeItem("punchline", "skeptical", "eyeRoll", [
+    ["Onneksi ostit sen kahdensadan euron vempaimen joka säästää kaksi minuuttia päivässä.", ["skeptical"]],
+    ["Ehkä käytät ne kaksi minuuttia vihdoin sen roskapussin viemiseen.", ["smirk", "eyeroll"]],
+  ]),
+  makeItem("punchline", "smirk", "sigh", [
+    ["Ai että 'minä en koskaan kehu sinua'? Kehuinhan minä viime kuussa kun veit ihan itse pahvit ulos!", ["skeptical"]],
+    ["Ei kai samaa urotyötä voi juhlia koko vuotta.", ["smirk", "sigh"]],
+  ]),
+  makeItem("punchline", "smirk", "eyeRoll", [
+    ["Kiva kun kerroit että 'tämä ei kestä kuin viisi minuuttia' — tasan kaksi tuntia sitten.", ["skeptical"]],
+    ["Sinulla on varmaan eri aikavyöhyke kuin meillä muilla.", ["smirk", "eyeroll"]],
   ]),
 ];
 
@@ -763,6 +1011,23 @@ const STRATA_TOPICS_FI = [
   "naapurin remontti ja pihan liukkaat laatat",
   "juhlapyhien valmistelu yksin",
   "valikoiva kuulo silloin kun pyydetään apua",
+  "auki jätetty leipäpussi joka kovettuu kiveksi",
+  "tiskikoneen täyttö täysin väärin päin",
+  "räjähtänyt tomaattikastike mikroaaltouunissa",
+  "keskeltä puristettu hammastahnatuubi ilman korkkia",
+  "kaupasta unohtui se yksi ainoa pyydetty asia",
+  "45 minuuttia vessassa puhelimen kanssa",
+  "pörssisähkö huipussaan juuri kun sauna on päällä",
+  "taittamaton pizzalaatikko joka tukkii koko roskiksen",
+  "tyhjät shampoopullot rivissä suihkussa",
+  "kahvikupin rinkula pöydällä lasinalusen vieressä",
+  "viimeinen juustosiivu jätetty pakettiin ettei tarvi siivota",
+  "kuraeteinen ja puhdas valkoinen matto",
+  "puhelin äänettömällä juuri kun soitetaan kaupasta",
+  "vessanpöntön kansi ylhäällä",
+  "valkoiset pyyhkeet punaisen paidan kanssa pesussa",
+  "sarkastinen kiitos 'avun tarjoamisesta' kun työ on jo tehty",
+  "miehen sokea piste jääkaapin edessä",
 ];
 
 const STRATA_ANGLES_FI = [
