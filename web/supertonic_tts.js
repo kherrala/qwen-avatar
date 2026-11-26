@@ -37,7 +37,7 @@ export class SupertonicTTS {
     this.state = "loading";
     this.onStatus("loading", "Starting…");
     try {
-      this.worker = new Worker(new URL("./supertonic_worker.js", import.meta.url), { type: "module" });
+      this.worker = new Worker(new URL("./supertonic_worker.js?v=wasm2", import.meta.url), { type: "module" });
     } catch (err) {
       this._fail(String(err?.message || err));
       return;

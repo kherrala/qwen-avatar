@@ -12,6 +12,11 @@ import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/o
 import { Supertonic } from "./supertonic_core.js";
 import { alignVisemes } from "./lipsync_align.js";
 
+const ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
+ort.env.wasm.wasmPaths = ORT_DIST;
+ort.env.wasm.numThreads = 1;   // Avoid SharedArrayBuffer / cross-origin pthread worker failures without COOP/COEP
+ort.env.wasm.proxy = false;    // Already running inside a dedicated Web Worker
+
 const CACHE_NAME = "supertonic3-v1";
 const MODELS = [
   ["durationPredictor", "duration_predictor.onnx"],
@@ -22,7 +27,8 @@ const MODELS = [
 const GPU_RESIDENT_OUTPUTS = new Set(["textEncoder", "vectorEstimator"]);
 
 let baseUrl = "";
-let backend = "auto"; // "auto" (WebGPU only) | "webgpu" | "wasm"
+let backend = "auto"; // "auto" (WebGPU -> WASM fallback) | "webgpu" | "wasm"
+let activeProvider = "";
 let tts = null;
 let cancelledUpTo = 0;
 let jobChain = Promise.resolve();
@@ -73,9 +79,19 @@ async function load() {
     weights[key] = new Uint8Array(await (await fetchCached(`${baseUrl}/onnx/${file}`)).arrayBuffer());
   }
 
-  // WASM synthesizes slower than real time (~1.5x audio length), so "auto" only accepts WebGPU
-  if (backend === "auto" && !self.navigator.gpu) throw new Error("WebGPU is not available in this browser");
-  const providers = [backend === "auto" ? "webgpu" : backend];
+  let hasWebGPU = false;
+  if (self.navigator?.gpu) {
+    try {
+      const adapter = await self.navigator.gpu.requestAdapter();
+      hasWebGPU = Boolean(adapter);
+    } catch (_) {
+      hasWebGPU = false;
+    }
+  }
+  const providers = backend === "auto"
+    ? (hasWebGPU ? ["webgpu", "wasm"] : ["wasm"])
+    : [backend];
+
   let lastErr = null;
   for (const provider of providers) {
     try {
@@ -84,9 +100,11 @@ async function load() {
       // Warm-up compiles shaders / kernels and verifies this backend produces sane audio
       const warm = await tts.synthesize("Hei.", "fi", await getStyle("F1"), { steps: 2 });
       if (!warm.length || !warm.every(Number.isFinite)) throw new Error("warm-up produced invalid audio");
+      activeProvider = provider;
       postMessage({ type: "ready", backend: provider, sampleRate: tts.sampleRate });
       return;
     } catch (err) {
+      console.warn(`[Supertonic] ${provider} init failed:`, err);
       lastErr = err;
       tts = null;
       styles.clear();
@@ -100,8 +118,10 @@ async function synthesize({ id, text, lang, voice, speed, steps }) {
   try {
     if (!tts) throw new Error("Supertonic is not loaded");
     const t0 = performance.now();
+    // Use 5 denoising steps on CPU WASM for faster-than-realtime synthesis, full steps on WebGPU
+    const effSteps = activeProvider === "wasm" ? Math.min(steps || 8, 5) : (steps || 8);
     const samples = await tts.synthesize(text, lang, await getStyle(voice), {
-      steps,
+      steps: effSteps,
       speed,
       shouldAbort: () => id <= cancelledUpTo,
     });
