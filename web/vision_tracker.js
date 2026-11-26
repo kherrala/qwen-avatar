@@ -62,6 +62,8 @@ export class VisionFaceTracker {
     this.overlayCtx = overlayCanvas ? overlayCanvas.getContext("2d") : null;
     this.onFrame = onFrame || (() => {});
     this.onStatus = onStatus || (() => {});
+    // Optional tap on the landmarker's unprocessed output: (result, videoEl) for every frame with a face
+    this.onRawResult = null;
 
     this.landmarker = null;
     this.stream = null;
@@ -284,6 +286,7 @@ export class VisionFaceTracker {
       this.faceDetected = true;
       this.onStatus({ phase: "active", text: `Local AI · ${this.fps || 30} FPS`, fps: this.fps, faceDetected: true });
     }
+    if (this.onRawResult) this.onRawResult(result, v);
 
     // 1. Extract & calibrate 3D head pose from MediaPipe's 4x4 facial transformation matrix
     let rawPitch = 0;

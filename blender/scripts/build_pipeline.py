@@ -1,5 +1,6 @@
 """
-Full avatar rebuild in one go: geometry -> rig + blendshapes -> textures -> both GLB presets -> .blend.
+Full avatar rebuild in one go: geometry -> rig + blendshapes -> textures -> both GLB presets ->
+face calibration model -> .blend.
 
 Run headless so it never touches a Blender session you have open:
 
@@ -74,6 +75,9 @@ def build(bake_reshape=False):
 
     export_web_textures()
     step("web textures")
+    import build_face_metrics
+    build_face_metrics.write()
+    step("face calibration model")
     configure_avatar.save_blend()
     step("done")
 

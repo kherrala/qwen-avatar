@@ -1,8 +1,9 @@
-import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo31";
+import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo32";
 import { SpeechEngine } from "./speech_engine.js?v=cues4";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
-import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
+import { VisionFaceTracker } from "./vision_tracker.js?v=vision5";
+import { FaceCalibrator, fitAppearance, loadCalibrationModel } from "./face_calibration.js?v=1";
 import { MumbleModeController } from "./mumble_mode.js?v=6";
 import { generateOfflineReply } from "./offline_responder.js?v=2";
 
@@ -2319,6 +2320,79 @@ btnVisionMirror?.addEventListener("click", () => {
   btnVisionMirror.classList.toggle("active", next);
   visionVideo?.classList.toggle("mirrored", next);
 });
+
+// ---------------------------------------------------------------------------
+// Calibrate to my face: fit face shape, skin, hair & eye colour to the person in the camera
+// ---------------------------------------------------------------------------
+const btnVisionCalibrate = document.getElementById("btn-vision-calibrate");
+const pillFaceCalibrate  = document.getElementById("pill-face-calibrate");
+const CALIBRATION_TIMEOUT_MS = 12000;
+let calibrationRunning = false;
+
+const COLOUR_LABELS = {
+  fair: "fair", light_warm: "light", medium_olive: "olive", tan_golden: "tan", brown: "brown", deep_rich: "deep",
+  dark_brown: "dark brown", chestnut: "chestnut", black: "black", auburn: "auburn", blonde: "blonde", silver: "silver",
+  hazel: "hazel", blue: "blue", green: "green", amber: "amber", gray: "gray",
+};
+
+async function calibrateToFace() {
+  if (calibrationRunning) return;
+  calibrationRunning = true;
+  for (const b of [btnVisionCalibrate, pillFaceCalibrate]) b?.classList.add("active");
+  try {
+    const model = await loadCalibrationModel();
+    if (!visionActive) await startFaceMirror();
+    if (!visionActive || !visionTracker) return;   // camera refused or failed: startFaceMirror has said why
+
+    const calibrator = new FaceCalibrator();
+    const startedAt = performance.now();
+    showLookToast("🧬 Look straight at the camera, face relaxed…");
+    await new Promise((resolve) => {
+      visionTracker.onRawResult = (result, video) => {
+        calibrator.addFrame(result, video);
+        if (visionStatusEl) visionStatusEl.textContent = `${calibrator.hint} ${Math.round(calibrator.progress * 100)}%`;
+        if (calibrator.done || performance.now() - startedAt > CALIBRATION_TIMEOUT_MS || !visionActive) resolve();
+      };
+      // The tap only fires on frames with a face: give up on our own if none ever comes
+      setTimeout(resolve, CALIBRATION_TIMEOUT_MS + 500);
+    });
+    visionTracker.onRawResult = null;
+
+    const measured = calibrator.result();
+    if (!measured) {
+      showLookToast("🧬 Couldn't get a steady, straight-on view of your face. Try again with more light.");
+      return;
+    }
+
+    pushLookHistory();
+    const cur = avatar.getCharacterDNA(activePreset);
+    const { weights, report } = fitAppearance(model, measured.metrics, cur.morphs);
+    const next = { ...cur, morphs: { ...cur.morphs, ...weights } };
+    const { skinTone, hairColor, eyeColor } = measured.colours;
+    if (skinTone) next.skinTone = skinTone;
+    if (hairColor) next.hairColor = hairColor;
+    if (eyeColor) next.eyes = { ...cur.eyes, left: eyeColor, right: eyeColor, heterochromia: false };
+    avatar.applyCharacterDNA(next, { animated: true });
+    avatar.playTransformSound?.({ variant: "restore" });
+    triggerTransitionVisualFeedback(false);
+    syncAllStudioUI(true);
+    scheduleSaveAvatarState();
+
+    const colours = [skinTone && `${COLOUR_LABELS[skinTone]} skin`, hairColor && `${COLOUR_LABELS[hairColor]} hair`, eyeColor && `${COLOUR_LABELS[eyeColor]} eyes`].filter(Boolean);
+    showLookToast(`🧬 Matched to you${colours.length ? `: ${colours.join(", ")}` : ""} · ↩ to undo`);
+    console.info("Face calibration", { frames: measured.frames, weights, colours: measured.colours, report });
+  } catch (err) {
+    console.error("Face calibration failed:", err);
+    showLookToast(`🧬 Calibration failed: ${err?.message || err}`);
+  } finally {
+    if (visionTracker) visionTracker.onRawResult = null;
+    calibrationRunning = false;
+    for (const b of [btnVisionCalibrate, pillFaceCalibrate]) b?.classList.remove("active");
+  }
+}
+
+btnVisionCalibrate?.addEventListener("click", calibrateToFace);
+pillFaceCalibrate?.addEventListener("click", calibrateToFace);
 
 // ---------------------------------------------------------------------------
 // Persistent Browser Storage + Shareable URL Hash (#avatar=...)
