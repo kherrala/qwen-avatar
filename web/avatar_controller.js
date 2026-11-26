@@ -46,6 +46,29 @@ export const HAIR_STYLE_MESHES = {
   none: null,
 };
 
+// Keep in step with GARMENT_STYLES in blender/scripts/avatar_anatomy.py
+export const GARMENT_STYLE_MESHES = {
+  sweater: "Avatar_Garment_Sweater",
+  tee: "Avatar_Garment_Tee",
+  turtleneck: "Avatar_Garment_Turtleneck",
+  hoodie: "Avatar_Garment_Hoodie",
+  leather: "Avatar_Garment_Leather",
+};
+
+// Garment colours; "default" leaves every garment in the colour it was made in
+// (charcoal knit, white T-shirt, grey hoodie, black leather)
+export const GARMENT_COLORS = {
+  default: null,
+  black: 0x0e0e10,
+  charcoal: 0x2b3038,
+  white: 0xe6e4df,
+  navy: 0x17233f,
+  burgundy: 0x5a1220,
+  forest: 0x1d3a2a,
+  camel: 0xa87d4f,
+  red: 0xa5161c,
+};
+
 // Which of the four base cuts a style is built on: it shares that cut's hairline, and with it the
 // painted hair-root mask on the scalp skin
 const HAIR_STYLE_BASE = {
@@ -409,6 +432,8 @@ export class AvatarController {
     this.boneRest = {};
     this.activeHairStyle = "long";
     this.activeBeardStyle = "none";
+    this.activeGarment = "sweater";
+    this.activeGarmentColor = "default";
     this.activeHairColor = "chestnut";
     this.activeSkinTone = "light_warm";
     this.eyeConfig = { left: "hazel", right: "hazel", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" };
@@ -1662,7 +1687,9 @@ export class AvatarController {
     const allStyleNames = new Set([
       ...Object.values(HAIR_STYLE_MESHES).filter(Boolean),
       ...Object.values(BEARD_STYLE_MESHES).filter(Boolean),
+      ...Object.values(GARMENT_STYLE_MESHES),
     ]);
+    this.garmentMaterials = new Map();   // main fabric material -> the colour it came with
 
     this.avatarRoot.traverse((obj) => {
       // Track switchable hairstyle and beard objects (both Group and Mesh nodes)
@@ -1676,6 +1703,14 @@ export class AvatarController {
       if (obj.isMesh) {
         if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
           this.morphMeshes.push(obj);
+        }
+        // The main fabric of every garment can be re-coloured (not the T-shirt under the jacket, zips, cords)
+        if (obj.isMesh && obj.name.includes("Avatar_Garment")) {
+          for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+            if (m && /Garment_(Knit|Cotton|Fleece|Leather)_Mat/.test(m.name) && !this.garmentMaterials.has(m)) {
+              this.garmentMaterials.set(m, m.color.clone());
+            }
+          }
         }
         // Enable realistic studio shadow casting & receiving across head, ears, garment, brows & lashes!
         if (obj.name.includes("Avatar_Head") || obj.name.includes("Avatar_Ear") || obj.name.includes("Avatar_Garment")) {
@@ -1991,8 +2026,8 @@ export class AvatarController {
                            float neckW = smoothstep(-0.028, -0.056, neckP.y) * smoothstep(-0.195, -0.155, neckP.y);
                            if (neckW > 0.001) {
                              float nT = clamp((neckP.y - (-0.146)) / (-0.0825 - (-0.146)), 0.0, 1.0);
-                             vec2 neckC = vec2(0.0, mix(-0.024, -0.019, nT));
-                             vec2 neckR = vec2(mix(0.057, 0.049, nT), mix(0.061, 0.053, nT));
+                             vec2 neckC = vec2(0.0, mix(-0.020, -0.015, nT));
+                             vec2 neckR = vec2(mix(0.061, 0.053, nT), mix(0.064, 0.056, nT));
 
                              // Posterior same-side invariant: if a back-hair vertex ever drifted past the neck
                              // axis toward the throat, push it strictly BACKWARD (-Z) / laterally using rest azimuth!
@@ -2035,8 +2070,8 @@ export class AvatarController {
                            float bNeckW = smoothstep(-0.055, -0.088, bodyP.y) * smoothstep(-0.205, -0.165, bodyP.y);
                            if (bNeckW > 0.001) {
                              float bnT = clamp((bodyP.y - (-0.150)) / (-0.085 - (-0.150)), 0.0, 1.0);
-                             vec2 bNeckC = vec2(0.0, mix(-0.024, -0.019, bnT));
-                             vec2 bNeckR = vec2(mix(0.060, 0.050, bnT), mix(0.064, 0.054, bnT));
+                             vec2 bNeckC = vec2(0.0, mix(-0.020, -0.015, bnT));
+                             vec2 bNeckR = vec2(mix(0.064, 0.054, bnT), mix(0.067, 0.057, bnT));
                              vec2 relOrigB = (bodyOrig.xz - bNeckC) / bNeckR;
                              float origRB = length(relOrigB);
                              float targetRB = max(min(origRB, 1.04), 1.0);
@@ -3177,6 +3212,8 @@ export class AvatarController {
     // Apply current style, color, skin tone, eyes, makeup & Cyberpunk detail selections right after loading
     this.setHairStyle(this.activeHairStyle);
     this.setBeardStyle(this.activeBeardStyle);
+    this.setGarmentStyle(this.activeGarment);
+    this.setGarmentColor(this.activeGarmentColor);
     this.setHairColor(this.activeHairColor, true);
     this.setSkinTone(this.activeSkinTone, true);
     this._syncEyeUniforms(true);
@@ -3300,6 +3337,24 @@ export class AvatarController {
       this.setMood("curious");
     } else {
       this.setMood("neutral");
+    }
+  }
+
+  setGarmentStyle(style) {
+    if (!(style in GARMENT_STYLE_MESHES)) return;
+    this.activeGarment = style;
+    for (const [key, meshName] of Object.entries(GARMENT_STYLE_MESHES)) {
+      for (const o of this.styleMeshes[meshName] || []) o.visible = key === style;
+    }
+  }
+
+  setGarmentColor(colorKey) {
+    if (!(colorKey in GARMENT_COLORS)) return;
+    this.activeGarmentColor = colorKey;
+    const hex = GARMENT_COLORS[colorKey];
+    for (const [material, original] of this.garmentMaterials || []) {
+      if (hex === null) material.color.copy(original);
+      else material.color.set(hex);
     }
   }
 
@@ -3785,6 +3840,8 @@ export class AvatarController {
       hairColor: this.activeHairColor,
       hairShape: { ...this.hairShape },
       beardStyle: this.activeBeardStyle,
+      garment: this.activeGarment,
+      garmentColor: this.activeGarmentColor,
       skinTone: this.activeSkinTone,
       eyes: { ...this.eyeConfig },
       makeup: { ...this.makeup },
@@ -3818,6 +3875,8 @@ export class AvatarController {
       this.setHairShapeParam("wave", 0.15, instant);
     }
 
+    if (dna.garment) this.setGarmentStyle(dna.garment);
+    if (dna.garmentColor) this.setGarmentColor(dna.garmentColor);
     if (dna.skinTone)  this.setSkinTone(dna.skinTone, instant);
     if (dna.eyes) {
       this.eyeConfig = { ...this.eyeConfig, ...dna.eyes };
@@ -3906,11 +3965,12 @@ export class AvatarController {
     let t = now;
     for (const v of visemes) {
       const isVowel = ["viseme_aa", "viseme_O", "viseme_E", "viseme_I", "viseme_U"].includes(v);
+      const isClosure = v === "viseme_PP" || v === "viseme_FF";
       this.visemeQueue.push({
         viseme: v,
         startTime: t,
-        endTime: t + step * 1.58,
-        strength: isVowel ? 0.68 : 0.48,
+        endTime: t + step * (isClosure ? 1.28 : 1.56),
+        strength: v === "viseme_PP" ? 0.96 : (v === "viseme_FF" ? 0.78 : (isVowel ? 0.76 : 0.52)),
       });
       t += step;
     }
@@ -3932,11 +3992,12 @@ export class AvatarController {
       const step = Math.max(0.065, wordDur / Math.max(visemes.length, 1));
       for (const v of visemes) {
         const isVowel = ["viseme_aa", "viseme_O", "viseme_E", "viseme_I", "viseme_U"].includes(v);
+        const isClosure = v === "viseme_PP" || v === "viseme_FF";
         this.visemeQueue.push({
           viseme: v,
           startTime: t,
-          endTime: t + step * 1.58,
-          strength: isVowel ? 0.64 : 0.44,
+          endTime: t + step * (isClosure ? 1.26 : 1.56),
+          strength: v === "viseme_PP" ? 0.92 : (v === "viseme_FF" ? 0.74 : (isVowel ? 0.72 : 0.48)),
         });
         t += step;
       }
@@ -4042,10 +4103,16 @@ export class AvatarController {
       const isSpeechMouth = key.startsWith("viseme_") || key === "jawOpen" || key.startsWith("mouth");
       let next;
       if (isSpeechMouth && isSpeakingNonVision) {
-        // Critically-damped smooth spring for silky, natural-inertia speech articulation (ZERO jagged jerks!)
-        // Audio-aligned visemes are already smooth bells with true timing: a stiffer spring keeps each
-        // closure and opening distinct instead of smearing neighbouring sounds together
-        const omega = (tgt > cur ? 15.5 : 11.5) * (this._exactSpeech ? 2.6 : 1.0);
+        // Biomechanically split spring frequencies:
+        // - Orbicularis oris / lips (PP, FF, SS, U, O, mouth*) are light muscular tissue -> crisp & agile!
+        // - Mandible (jawOpen, aa, E) is heavier bone -> smooth natural weight (zero puppet jaw flutter!).
+        const isAgileLip =
+          key === "viseme_PP" || key === "viseme_FF" || key === "viseme_SS" ||
+          key === "viseme_U" || key === "viseme_O" || key === "viseme_CH" ||
+          key.startsWith("mouth");
+        const baseRise = isAgileLip ? 20.5 : 14.2;
+        const baseFall = isAgileLip ? 15.5 : 11.2;
+        const omega = (tgt > cur ? baseRise : baseFall) * (this._exactSpeech ? 2.25 : 1.0);
         const vel = mv[key] ?? 0;
         const f = 1.0 + 2.0 * safeDt * omega;
         const oo = omega * omega;
@@ -5429,6 +5496,7 @@ export class AvatarController {
     let visemeTotal = 0;
     let anyActive = false;
     let exactActive = false;
+    let roundAnticipation = 0;
 
     if (this.isSpeaking && this.visemeQueue.length > 0) {
       for (const item of this.visemeQueue) {
@@ -5441,6 +5509,14 @@ export class AvatarController {
           accum[item.viseme] = (accum[item.viseme] || 0) + w;
           anyActive = true;
           if (item.exact) exactActive = true;
+        } else if (
+          (item.viseme === "viseme_O" || item.viseme === "viseme_U" || item.viseme === "viseme_CH") &&
+          item.startTime > t &&
+          item.startTime - t < 0.11
+        ) {
+          // Real human anticipatory lip-rounding co-articulation (~110 ms look-ahead before O/U/SH!)
+          const lead = 1.0 - (item.startTime - t) / 0.11;
+          roundAnticipation = Math.max(roundAnticipation, lead * lead * 0.24 * item.strength);
         }
       }
       if (!anyActive && t > this.visemeQueue[this.visemeQueue.length - 1].endTime + 0.25) {
@@ -5457,45 +5533,80 @@ export class AvatarController {
         visemeAccum[k] *= audioScale;
       }
       // Subtle formant fill when audio is active without conflicting with scheduled phonemes
-      const fillAmt = (exactActive ? 0.10 : (anyActive ? 0.26 : 0.65)) * vocalGate;
-      visemeAccum.viseme_aa = (visemeAccum.viseme_aa || 0) + as.low * 0.42 * fillAmt;
-      visemeAccum.viseme_E  = (visemeAccum.viseme_E  || 0) + as.mid * 0.36 * fillAmt;
-      visemeAccum.viseme_O  = (visemeAccum.viseme_O  || 0) + Math.max(0, as.low - as.mid * 0.45) * 0.38 * fillAmt;
-      visemeAccum.viseme_SS = (visemeAccum.viseme_SS || 0) + as.high * 0.34 * fillAmt;
+      const fillAmt = (exactActive ? 0.08 : (anyActive ? 0.22 : 0.62)) * vocalGate;
+      visemeAccum.viseme_aa = (visemeAccum.viseme_aa || 0) + as.low * 0.36 * fillAmt;
+      visemeAccum.viseme_E  = (visemeAccum.viseme_E  || 0) + as.mid * 0.32 * fillAmt;
+      visemeAccum.viseme_O  = (visemeAccum.viseme_O  || 0) + Math.max(0, as.low - as.mid * 0.45) * 0.34 * fillAmt;
+      visemeAccum.viseme_SS = (visemeAccum.viseme_SS || 0) + as.high * 0.28 * fillAmt;
       this.speakingEnergy += (Math.max(vocalGate, anyActive ? 0.55 : 0.0) - this.speakingEnergy) * (1 - Math.exp(-5.0 * dt));
+    }
+
+    // Emotional mouth yielding during speech: mood expressions still color eyes/brows/corners,
+    // while conflicting lip-locking morphs (mouthPress/mouthPucker/heavy frown) yield so speech reads clearly!
+    const speechYield = THREE.MathUtils.clamp(this.speakingEnergy * (anyActive || vocalGate > 0.05 ? 1.0 : 0.55), 0, 1);
+    if (speechYield > 0.01) {
+      for (const k of ["mouthPressLeft", "mouthPressRight"]) {
+        if (targets[k]) targets[k] *= 1.0 - 0.80 * speechYield;
+      }
+      if (targets.mouthPucker) targets.mouthPucker *= 1.0 - 0.65 * speechYield;
+      for (const k of ["mouthFrownLeft", "mouthFrownRight", "mouthSmileLeft", "mouthSmileRight"]) {
+        if (targets[k]) targets[k] *= 1.0 - 0.35 * speechYield;
+      }
     }
 
     this._exactSpeech = exactActive;
     for (const [vk, vv] of Object.entries(exactAccum)) visemeAccum[vk] = (visemeAccum[vk] || 0) + vv;
-    // A bilabial closure (p, b, m) overrides whatever the tongue and jaw are doing: closed lips are closed
-    const lipClosure = Math.min(1, exactAccum.viseme_PP || 0);
-    if (lipClosure > 0) {
+    // Bilabial (p, b, m) and labiodental (f, v) closures cleanly override competing open vowels/jaw!
+    const lipClosure = Math.min(1, visemeAccum.viseme_PP || 0);
+    const ffSeal = Math.min(0.85, (visemeAccum.viseme_FF || 0) * 0.85);
+    const closeOverride = Math.max(lipClosure, ffSeal * 0.72);
+    if (lipClosure > 0.01) {
       for (const vk of Object.keys(visemeAccum)) {
-        if (vk !== "viseme_PP") visemeAccum[vk] *= 1 - lipClosure;
+        if (vk !== "viseme_PP") visemeAccum[vk] *= 1.0 - lipClosure;
+      }
+    } else if (ffSeal > 0.01) {
+      for (const vk of Object.keys(visemeAccum)) {
+        if (vk !== "viseme_FF") visemeAccum[vk] *= 1.0 - ffSeal * 0.78;
       }
     }
 
     // Normalize total stacked viseme weights so jaw NEVER over-opens or snaps when overlapping!
     for (const v of Object.values(visemeAccum)) visemeTotal += v;
-    const normMul = visemeTotal > 0.84 ? (0.84 / visemeTotal) : 1.0;
+    const normMul = visemeTotal > 0.90 ? (0.90 / visemeTotal) : 1.0;
     for (const [vk, vv] of Object.entries(visemeAccum)) {
       const wNorm = vv * normMul;
       if (wNorm > 0.002) {
         targets[vk] = Math.max(targets[vk] || 0, wNorm);
-        activeJaw = Math.max(activeJaw, wNorm * 0.45);
+        activeJaw = Math.max(activeJaw, wNorm * 0.38);
       }
     }
-    // Gentle jaw support strictly complementary to viseme jaw (never double-stacks!)
+    // Apply anticipatory lip rounding ahead of upcoming O/U/SH vowels (suppressed during bilabial closure)
+    if (roundAnticipation > 0.005 && closeOverride < 0.4) {
+      const ant = roundAnticipation * (1.0 - closeOverride);
+      targets.mouthPucker = Math.max(targets.mouthPucker || 0, ant * 0.85);
+      targets.mouthFunnel = Math.max(targets.mouthFunnel || 0, ant * 0.65);
+    }
+    // Gentle jaw support strictly complementary to viseme jaw (never double-stacks or flaps!)
     if (this.audioLip.active && vocalGate > 0.01) {
-      const extraJaw = Math.max(0, vocalGate * 0.32 - visemeTotal * normMul * 0.30);
+      const extraJaw = Math.max(0, vocalGate * 0.24 - visemeTotal * normMul * 0.26);
       targets.jawOpen = Math.max(targets.jawOpen || 0, extraJaw);
       activeJaw = Math.max(activeJaw, targets.jawOpen);
     }
-    // ...and the jaw comes up with the lips: the closure shape only presses lips that already touch,
-    // it cannot reach across an open mouth
-    if (lipClosure > 0 && targets.jawOpen) {
-      targets.jawOpen *= 1 - lipClosure;
-      activeJaw *= 1 - lipClosure;
+    // ...and the jaw comes up cleanly on bilabial/labiodental seals!
+    if (closeOverride > 0.01 && targets.jawOpen) {
+      targets.jawOpen *= 1.0 - closeOverride;
+      activeJaw *= 1.0 - closeOverride;
+    }
+    // Subtle natural organic speech asymmetry (real human mouths aren't 100% mirror-symmetric!)
+    if (speechYield > 0.08 && !visionLive) {
+      const asym = Math.sin(t * 1.45) * 0.045 * speechYield;
+      if (asym > 0) {
+        targets.mouthSmileLeft = (targets.mouthSmileLeft || 0) + asym;
+        targets.jawLeft = Math.max(targets.jawLeft || 0, asym * 0.45);
+      } else {
+        targets.mouthSmileRight = (targets.mouthSmileRight || 0) - asym;
+        targets.jawRight = Math.max(targets.jawRight || 0, -asym * 0.45);
+      }
     }
     if (this.speakingEnergy > 0.02) {
       // Smooth organic expressive brow phrasing during speech

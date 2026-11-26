@@ -272,16 +272,18 @@ export function alignVisemes(samples, sampleRate, text, lang = "fi") {
   for (let u = 0; u < units.length; u++) {
     const unit = units[u];
     if (!unit.viseme || unitStart[u] < 0) continue;
-    let strength = 0.6;
+    let strength = 0.56;
     if (unit.cls === VOWEL) {
       let sum = 0;
       for (let f = unitStart[u]; f < unitEnd[u]; f++) sum += energyDb[f];
       const mean = sum / Math.max(1, unitEnd[u] - unitStart[u]);
-      strength = 0.6 + 0.3 * Math.min(1, Math.max(0, (mean + 26) / 18)); // louder vowels open wider
+      strength = 0.56 + 0.34 * Math.min(1, Math.max(0, (mean + 26) / 18)); // louder vowels open wider naturally
     } else if (unit.viseme === "viseme_PP") {
-      strength = 1.4; // overdriven so the lips still reach full closure through morph smoothing
+      strength = 1.35; // ensures crisp bilabial lip contact through spring smoothing
     } else if (unit.viseme === "viseme_FF") {
-      strength = 0.85;
+      strength = 0.96; // clear lower-lip-under-upper-teeth tuck
+    } else if (unit.viseme === "viseme_SS" || unit.viseme === "viseme_CH") {
+      strength = 0.72;
     }
     let start = unitStart[u] / FRAME_HZ;
     const end = unitEnd[u] / FRAME_HZ;

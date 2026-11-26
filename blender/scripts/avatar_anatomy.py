@@ -226,16 +226,17 @@ def evaluate_head_surface(theta, v_param, reshape=True):
     c_th = np.cos(theta)
     abs_th = np.abs(theta)
 
-    # Smooth natural anatomical cranial dome (upright forehead curving gracefully at Z=0.056, rounded occiput!)
-    dome_z0 = 0.034 + 0.020 * smoothstep(1.35, 0.35, abs_th)
+    # Smooth natural anatomical cranial dome (upright frontal bone curving cleanly at Z=0.062, fuller occiput!)
+    dome_z0 = 0.036 + 0.026 * smoothstep(1.32, 0.28, abs_th)
     dome_t = np.clip((Z - dome_z0) / (HEAD_TOP_Z - dome_z0), 0.0, 1.0)
-    dome_r = np.sqrt(np.clip(1.0 - (dome_t ** 2.02), 0.0, 1.0))
+    dome_r = np.sqrt(np.clip(1.0 - (dome_t ** 2.08), 0.0, 1.0))
     crown_scale = np.where(Z > dome_z0, dome_r, 1.0)
 
-    # 2. Anthropometric Classical Human Oval Face (exact bizygomatic 137mm -> bigonial 100mm -> rounded chin!)
-    parietal_full = 0.0022 * gauss(Z, 0.052, 0.026) * smoothstep(0.65, 1.85, abs_th) * smoothstep(2.85, 2.05, abs_th)
-    temple_plane  = 0.0012 * gauss(Z, 0.044, 0.020) * (np.abs(s_th) ** 2) * smoothstep(0.32, 0.95, abs_th) * smoothstep(1.85, 1.15, abs_th)
-    rx_head = 0.0685 * crown_scale + parietal_full - temple_plane
+    # 2. Anthropometric Classical Human Cranium & Oval Face (parietal bosses, temporal planes, bizygomatic -> gonion -> chin!)
+    parietal_full = 0.0032 * gauss(Z, 0.054, 0.028) * smoothstep(0.75, 1.85, abs_th) * smoothstep(2.90, 2.05, abs_th)
+    temple_plane  = 0.0028 * gauss(Z, 0.046, 0.021) * (np.abs(s_th) ** 2) * smoothstep(0.45, 0.96, abs_th) * smoothstep(1.68, 1.18, abs_th)
+    temp_crest    = 0.0012 * gauss(Z, 0.068, 0.009) * smoothstep(0.45, 0.88, abs_th) * smoothstep(1.55, 1.05, abs_th)
+    rx_head = 0.0685 * crown_scale + parietal_full - temple_plane + temp_crest
 
     # Exact anthropometric oval lower-face taper (full elliptical curve across front & lateral jaw -> ZERO angular corner!):
     # Z=+0.006 -> 68.5mm | Z=-0.020 -> 65.1mm | Z=-0.040 -> 58.8mm | Z=-0.054 (gonion) -> 52.0mm | Z=-0.066 -> 43.8mm | Z=-0.076 -> 34.2mm
@@ -247,40 +248,41 @@ def evaluate_head_surface(theta, v_param, reshape=True):
     # Front depth (-Y): strong upright forehead -> balanced midface -> smooth graceful feminine chin
     ry_front_head = (
         0.0862 * crown_scale
-        - 0.0014 * smoothstep(0.062, 0.108, Z)
+        - 0.0008 * smoothstep(0.068, 0.110, Z)
         - 0.0026 * smoothstep(-0.024, -0.062, Z)
         - 0.0052 * smoothstep(-0.064, -0.084, Z)
     )
-    # Natural anatomical occiput (rounded back of skull curving cleanly inward into the nape!)
-    occiput_curve = 0.0050 * gauss(Z, 0.040, 0.028)
+    # Natural anatomical occiput (fuller rounded occipital bone curving smoothly into nuchal plane — zero notch!)
+    occiput_curve = 0.0072 * gauss(Z, 0.032, 0.032) + 0.0038 * gauss(Z, -0.010, 0.022)
     ry_back_head = (
-        (0.0970 + occiput_curve) * crown_scale
-        - 0.048 * smoothstep(0.012, -0.056, Z)
-        - 0.016 * smoothstep(-0.046, -0.082, Z)
+        (0.0975 + occiput_curve) * crown_scale
+        - 0.036 * smoothstep(0.006, -0.058, Z)
+        - 0.012 * smoothstep(-0.048, -0.084, Z)
     )
 
-    # Slender graceful feminine neck (poised subtle natural forward posture & crisp submental shadow!)
+    # Realistic adult human cervical column (natural width ~94mm, gentle cervical lordosis, zero giraffe/hourglass pinch!)
     neck_t = np.clip((Z - NECK_BASE_Z) / (NECK_TOP_Z - NECK_BASE_Z), 0.0, 1.0)
-    y_neck_center = 0.024 - 0.005 * neck_t
-    rx_neck = 0.0415 - 0.0018 * np.sin(np.pi * neck_t) + 0.0090 * ((1.0 - neck_t) ** 1.85)
-    ry_neck_f = 0.0415 + 0.0045 * (1.0 - neck_t)
-    ry_neck_b = 0.0465 + 0.0065 * (1.0 - neck_t)
+    # Subtle anterior inclination from C7/thoracic inlet up toward skull base
+    y_neck_center = 0.020 - 0.0055 * neck_t
+    rx_neck = 0.0468 - 0.0014 * np.sin(np.pi * neck_t) + 0.0115 * ((1.0 - neck_t) ** 1.75)
+    ry_neck_f = 0.0462 + 0.0055 * (1.0 - neck_t)
+    ry_neck_b = 0.0518 + 0.0078 * (1.0 - neck_t)
 
-    # Delicate feminine shoulders & upper bust
-    bust_t = smoothstep(-0.128, BUST_BOT_Z, Z)
-    bust_flare = bust_t ** 0.72
-    rx_bust = rx_neck + 0.120 * bust_flare
-    ry_bust_f = ry_neck_f + 0.040 * (bust_t ** 0.88)
-    ry_bust_b = ry_neck_b + 0.030 * (bust_t ** 0.88)
-    y_bust_center = y_neck_center - 0.003 * bust_t
+    # Natural anatomical trapezius-to-shoulder & upper bust transition (no sudden 90° pipe-to-plank step!)
+    bust_t = smoothstep(-0.120, BUST_BOT_Z, Z)
+    bust_flare = bust_t ** 0.76
+    rx_bust = rx_neck + 0.116 * bust_flare
+    ry_bust_f = ry_neck_f + 0.036 * (bust_t ** 0.88)
+    ry_bust_b = ry_neck_b + 0.028 * (bust_t ** 0.88)
+    y_bust_center = y_neck_center - 0.0025 * bust_t
 
-    # Graceful rounded oval mandibular border from delicate chin (-0.0780) -> mid-jaw -> gonion (-0.0535) -> nape (-0.0420)!
-    u_jaw = np.clip(abs_th / 1.58, 0.0, 1.0)
-    jaw_front_z = -0.0780 + 0.0245 * (u_jaw ** 1.65)
-    nape_blend = smoothstep(1.52, 2.38, abs_th)
-    jawline_z = jaw_front_z * (1.0 - nape_blend) + (-0.0420) * nape_blend
-    # Smooth organic chin-to-submental & jaw-to-neck roll (zero hard silhouette corner or sub-ear dent!)
-    trans_w = 0.0125 * smoothstep(1.10, 0.15, abs_th) + 0.0255 * smoothstep(0.25, 1.95, abs_th)
+    # Defined anatomical mandibular border from chin menton (-0.0780) -> mandibular body -> gonion (-0.0515) -> mastoid/nape (-0.0380)!
+    u_jaw = np.clip(abs_th / 1.50, 0.0, 1.0)
+    jaw_front_z = -0.0780 + 0.0265 * (u_jaw ** 1.58)
+    nape_blend = smoothstep(1.46, 2.30, abs_th)
+    jawline_z = jaw_front_z * (1.0 - nape_blend) + (-0.0380) * nape_blend
+    # Crisp yet smooth chin-to-suprahyoid & jawline-to-neck transition (clearly separates mandible from neck!)
+    trans_w = 0.0115 * smoothstep(1.15, 0.15, abs_th) + 0.0210 * smoothstep(0.30, 1.95, abs_th)
     head_mask = smoothstep(jawline_z - trans_w, jawline_z + trans_w * 0.78, Z)
 
     rx_body   = rx_neck   * (1.0 - bust_t) + rx_bust   * bust_t
@@ -307,11 +309,18 @@ def evaluate_head_surface(theta, v_param, reshape=True):
     dY = np.zeros_like(Y)
     dZ = np.zeros_like(Z)
 
-    # --- 3A. Natural Forehead & Bony Supraorbital Rim (Frames Eyes Cleanly in 3/4 & Profile!) ---
-    dY -= 0.0046 * gauss2(abs_x, Z, 0.0, 0.058, 0.040, 0.028) * is_front
+    # --- 3A. Natural Frontal Bone, Frontal Eminences, Glabella, Supraorbital & Lateral Orbital Rim ---
+    dY -= 0.0048 * gauss2(abs_x, Z, 0.0, 0.058, 0.042, 0.028) * is_front
+    # Paired subtle frontal eminences (gives real human forehead planes instead of an egg dome!)
+    frontal_em = gauss2(abs_x, Z, 0.026, 0.068, 0.017, 0.016) * is_front
+    supraglab  = gauss2(abs_x, Z, 0.0,   0.049, 0.028, 0.0075) * is_front
+    glabella   = gauss2(abs_x, Z, 0.0,   0.0365, 0.013, 0.0075) * is_front
     brow_z = 0.0395 + 0.0048 * gauss(abs_x, 0.034, 0.015) - 0.0024 * smoothstep(0.038, 0.055, abs_x)
     brow_arch = gauss(Z, brow_z, 0.0085) * smoothstep(0.058, 0.042, abs_x) * smoothstep(0.008, 0.018, abs_x)
-    dY -= 0.0028 * brow_arch * is_front
+    lat_orbit_rim = gauss2(abs_x, Z, 0.0485, 0.0225, 0.0075, 0.0115) * is_front
+    dY -= (0.0024 * frontal_em + 0.0018 * glabella + 0.0034 * brow_arch + 0.0022 * lat_orbit_rim) * is_front
+    dY += 0.0009 * supraglab
+    dX += np.sign(X) * 0.0014 * lat_orbit_rim
 
     # --- 3B. True Recessed Bony Orbital Sockets (Eyeballs sit naturally INSIDE orbit, ZERO frog-eye bulge!) ---
     orbit_d = np.sqrt(((abs_x - EYE_CENTER_X) / 0.0215) ** 2 + ((Z - EYE_CENTER_Z) / 0.0142) ** 2)
@@ -331,19 +340,19 @@ def evaluate_head_surface(theta, v_param, reshape=True):
     dY += 0.0020 * upper_lid_crease * is_front
     dY -= 0.0019 * lower_lid_bulge * is_front
 
-    # --- 3D. Natural Balanced Cheekbones, Malar Fat Pad & Smooth Buccal Contour ---
-    malar = gauss2(abs_x, Z, 0.038, 0.004, 0.021, 0.016)
-    zyg_arch = gauss2(abs_x, Z, 0.052, 0.010, 0.015, 0.011)
-    dY -= (0.0068 * malar + 0.0022 * zyg_arch) * is_front
-    dX += np.sign(X) * (0.0032 * gauss2(abs_x, Z, 0.049, 0.008, 0.017, 0.015) + 0.0014 * zyg_arch) * is_front
+    # --- 3D. Natural Balanced Cheekbones, Continuous Zygomatic Arch & Clean Buccal Plane ---
+    malar = gauss2(abs_x, Z, 0.0385, 0.0045, 0.020, 0.0155)
+    zyg_arch = gauss2(abs_x, Z, 0.054, 0.0095, 0.017, 0.0105) * smoothstep(1.62, 0.72, abs_th) * head_mask
+    dY -= (0.0070 * malar + 0.0024 * zyg_arch) * is_front
+    dX += np.sign(X) * (0.0034 * gauss2(abs_x, Z, 0.049, 0.008, 0.017, 0.015) + 0.0024 * zyg_arch) * smoothstep(1.65, 0.55, abs_th) * head_mask
     tear_trough_rest = gauss2(abs_x, Z, 0.026, 0.0080, 0.013, 0.0042) * is_front
     dY += 0.0005 * tear_trough_rest
-    cheek_sub = gauss2(abs_x, Z, 0.041, -0.031, 0.016, 0.018)
+    cheek_sub = gauss2(abs_x, Z, 0.042, -0.030, 0.016, 0.017)
     modiolus  = gauss2(abs_x, Z, MOUTH_HALF_W + 0.0075, MOUTH_Z + 0.0015, 0.0075, 0.0085)
     nl_x_rest = 0.0165 + 0.44 * np.clip(-0.012 - Z, 0.0, 0.030)
     nl_soft = gauss(abs_x, nl_x_rest + 0.0045, 0.0065) * smoothstep(-0.009, -0.017, Z) * smoothstep(-0.040, -0.026, Z) * is_front
-    dY += 0.0018 * cheek_sub * is_front
-    dX -= np.sign(X) * 0.0016 * cheek_sub * is_front
+    dY += 0.0022 * cheek_sub * is_front
+    dX -= np.sign(X) * 0.0020 * cheek_sub * is_front
     dY -= (0.0010 * modiolus + 0.0008 * nl_soft) * is_front
 
     # --- 3E. Classical Natural Human Nose (Gentle Nasion Saddle, Soft Bridge Width, Naturally Angled Nostrils!) ---
@@ -430,58 +439,68 @@ def evaluate_head_surface(theta, v_param, reshape=True):
     chin_pad = gauss2(abs_x, Z, 0.0, -0.0685, 0.0160, 0.0092)
     dY -= 0.0040 * chin_pad * is_front
 
-    # Ultra-soft natural feminine mandibular contour (zero sticking-out corner!)
-    gonion = gauss2(abs_x, Z, 0.046, -0.052, 0.016, 0.016) * smoothstep(0.85, 1.38, abs_th) * smoothstep(2.00, 1.45, abs_th)
-    dX += np.sign(X) * 0.0004 * gonion * head_mask
+    # Defined anatomical mandibular border, subtle gonial angle, ascending ramus & submandibular shadow!
+    mand_border_z = -0.0772 + 0.0260 * (np.clip(abs_th / 1.48, 0.0, 1.0) ** 1.62)
+    mand_ridge = gauss(Z, mand_border_z, 0.0105) * smoothstep(0.18, 0.58, abs_th) * smoothstep(1.68, 1.32, abs_th) * head_mask
+    submand_tuck = gauss(Z, mand_border_z - 0.0115, 0.0085) * smoothstep(0.22, 0.65, abs_th) * smoothstep(1.62, 1.25, abs_th)
+    gonion = gauss2(abs_x, Z, 0.049, -0.0515, 0.014, 0.013) * smoothstep(0.90, 1.32, abs_th) * smoothstep(1.88, 1.46, abs_th)
+    ramus = gauss(abs_th, 1.40, 0.16) * smoothstep(-0.054, -0.038, Z) * smoothstep(-0.002, -0.018, Z) * head_mask
+    mastoid = gauss2(Z, abs_th, -0.032, 1.84, 0.015, 0.20) * head_mask
+    dX += np.sign(X) * (0.0020 * mand_ridge + 0.0020 * gonion + 0.0016 * ramus + 0.0022 * mastoid)
+    dY -= (0.0016 * mand_ridge + 0.0014 * gonion) * np.maximum(c_th, 0.0)
+    dX -= np.sign(X) * 0.0015 * submand_tuck
+    dY += 0.0020 * submand_tuck * np.maximum(c_th, 0.0)
 
     # Recessed cranial auditory-meatus pocket directly behind the ear concha so skull skin NEVER pokes into the ear bowl!
     ear_recess = gauss2(Z, abs_th, 0.006, 1.66, 0.015, 0.24) * head_mask
     dX -= np.sign(X) * 0.0090 * ear_recess
 
-    # --- 3H. Anatomical Neck Structure (Hyoid Plane, Larynx/Trachea, Bifurcated SCM, Clavicles & Trapezius) ---
-    neck_mask = smoothstep(-0.076, -0.096, Z) * smoothstep(-0.166, -0.132, Z)
+    # --- 3H. Anatomical Neck Structure (Suprahyoid Curve, Larynx/Trachea, Bifurcated SCM, Clavicles & Trapezius) ---
+    neck_mask = smoothstep(-0.072, -0.094, Z) * smoothstep(-0.166, -0.130, Z)
     neck_front = smoothstep(1.35, 0.20, abs_th)
 
-    # 1. Smooth taut suprahyoid cervicomental transition (avoids any double-chin fold under chin!)
-    hyoid_plane = gauss2(abs_x, Z, 0.0, -0.098, 0.019, 0.0095) * neck_front
-    dY -= 0.0004 * hyoid_plane
+    # 1. Natural suprahyoid cervicomental plane (smooth upward-backward slope from menton to hyoid, zero harsh 90° step!)
+    hyoid_plane = gauss2(abs_x, Z, 0.0, -0.090, 0.022, 0.011) * neck_front
+    dY -= 0.0022 * hyoid_plane
 
     # 2. Subtle base anterior laryngeal & tracheal column (refined feminine; masculine morph sculpts full Adam's apple!)
-    larynx_base = gauss2(abs_x, Z, 0.0, -0.114, 0.0095, 0.014) * neck_front
-    trachea_col = gauss2(abs_x, Z, 0.0, -0.133, 0.0085, 0.013) * neck_front
-    dY -= (0.0011 * larynx_base + 0.0009 * trachea_col)
+    larynx_base = gauss2(abs_x, Z, 0.0, -0.112, 0.0105, 0.014) * neck_front
+    trachea_col = gauss2(abs_x, Z, 0.0, -0.132, 0.0095, 0.014) * neck_front
+    dY -= (0.0016 * larynx_base + 0.0013 * trachea_col)
 
-    # 3. Sternocleidomastoid (SCM) muscle belly + sternal & clavicular tendon heads!
-    # Main oblique belly from mastoid (behind ear) sweeping forward-downward toward manubrium
-    scm_t = np.clip((-0.074 - Z) / 0.080, 0.0, 1.0)
-    scm_th = 1.50 * (1.0 - scm_t) + 0.30 * scm_t
-    scm_belly = gauss(abs_th, scm_th, 0.16) * neck_mask
+    # 3. Sternocleidomastoid (SCM) muscle belly from mastoid -> sternal manubrium & medial clavicle!
+    scm_t = np.clip((-0.068 - Z) / 0.082, 0.0, 1.0)
+    scm_th = 1.62 * (1.0 - scm_t) + 0.28 * scm_t
+    scm_belly = gauss(abs_th, scm_th, 0.18) * neck_mask
     # Distinct sternal tendon cord anchoring beside the suprasternal notch + lateral clavicular head
-    scm_sternal = gauss2(abs_x, Z, 0.015 + 0.010 * (1.0 - scm_t), -0.138, 0.0065, 0.018) * smoothstep(1.0, 0.1, abs_th)
-    scm_clav_hd = gauss2(abs_x, Z, 0.036, -0.144, 0.0090, 0.013) * smoothstep(1.2, 0.25, abs_th)
+    scm_sternal = gauss2(abs_x, Z, 0.015 + 0.011 * (1.0 - scm_t), -0.136, 0.0068, 0.019) * smoothstep(1.0, 0.1, abs_th)
+    scm_clav_hd = gauss2(abs_x, Z, 0.038, -0.141, 0.0095, 0.014) * smoothstep(1.2, 0.25, abs_th)
     # Subtle anterior cervical triangle (carotid groove) medial to SCM belly
-    carotid_grv = gauss(abs_th, np.maximum(scm_th - 0.28, 0.16), 0.13) * neck_mask * smoothstep(-0.140, -0.110, Z)
-    dX += np.sign(X) * (0.0018 * scm_belly + 0.0008 * scm_clav_hd) * np.abs(s_th)
-    dY -= (0.0018 * scm_belly + 0.0014 * scm_sternal + 0.0009 * scm_clav_hd) * np.maximum(c_th, 0.0)
-    dY += 0.0010 * carotid_grv * np.maximum(c_th, 0.0)
+    carotid_grv = gauss(abs_th, np.maximum(scm_th - 0.30, 0.16), 0.14) * neck_mask * smoothstep(-0.140, -0.108, Z)
+    dX += np.sign(X) * (0.0026 * scm_belly + 0.0012 * scm_clav_hd) * np.abs(s_th)
+    dY -= (0.0024 * scm_belly + 0.0019 * scm_sternal + 0.0012 * scm_clav_hd) * np.maximum(c_th, 0.0)
+    dY += 0.0012 * carotid_grv * np.maximum(c_th, 0.0)
 
-    # 4. Crisp suprasternal (jugular) notch, sculpted clavicles & recessed supraclavicular hollows
-    notch = gauss2(abs_x, Z, 0.0, -0.150, 0.0125, 0.0085) * smoothstep(0.8, 0.0, abs_th)
-    dY += 0.0064 * notch
+    # 4. Crisp suprasternal (jugular) notch, sculpted S-curved clavicles & recessed supraclavicular hollows
+    notch = gauss2(abs_x, Z, 0.0, -0.146, 0.0130, 0.0090) * smoothstep(0.8, 0.0, abs_th)
+    dY += 0.0068 * notch
 
-    clav_z = -0.152 + 0.0055 * smoothstep(0.02, 0.12, abs_x)
-    clav_ridge = gauss(Z, clav_z, 0.0075) * smoothstep(0.012, 0.028, abs_x) * smoothstep(0.148, 0.102, abs_x) * smoothstep(1.25, 0.2, abs_th)
-    dY -= 0.0044 * clav_ridge
+    clav_z = -0.148 + 0.0062 * smoothstep(0.02, 0.12, abs_x)
+    clav_ridge = gauss(Z, clav_z, 0.0075) * smoothstep(0.012, 0.028, abs_x) * smoothstep(0.150, 0.102, abs_x) * smoothstep(1.25, 0.2, abs_th)
+    dY -= 0.0048 * clav_ridge
 
     # Recessed supraclavicular fossa directly superior/posterior to the clavicle
-    supraclav = gauss(Z, clav_z + 0.0115, 0.0075) * smoothstep(0.024, 0.044, abs_x) * smoothstep(0.118, 0.082, abs_x) * smoothstep(1.45, 0.35, abs_th)
-    dY += 0.0032 * supraclav
-    dZ -= 0.0012 * supraclav
+    supraclav = gauss(Z, clav_z + 0.0115, 0.0078) * smoothstep(0.024, 0.044, abs_x) * smoothstep(0.118, 0.082, abs_x) * smoothstep(1.45, 0.35, abs_th)
+    dY += 0.0036 * supraclav
+    dZ -= 0.0014 * supraclav
 
-    # 5. Upper trapezius lateral-posterior shoulder slope & subtle nuchal furrow
-    trap_slope = smoothstep(-0.102, -0.148, Z) * smoothstep(-0.188, -0.148, Z) * smoothstep(1.15, 1.85, abs_th) * smoothstep(2.75, 1.95, abs_th)
-    dX += np.sign(X) * 0.0038 * trap_slope
-    dY += 0.0022 * trap_slope * np.maximum(-c_th, 0.0)
+    # 5. Real anatomical upper trapezius lateral-posterior shoulder slope & posterior nuchal muscles (splenius/semispinalis)!
+    trap_slope = smoothstep(-0.090, -0.146, Z) * smoothstep(-0.194, -0.146, Z) * smoothstep(1.05, 1.78, abs_th) * smoothstep(2.85, 1.98, abs_th)
+    nuchal_col = smoothstep(-0.035, -0.072, Z) * smoothstep(-0.165, -0.115, Z) * smoothstep(1.95, 2.55, abs_th)
+    nuchal_furrow = gauss(abs_th, np.pi, 0.18) * nuchal_col
+    dX += np.sign(X) * 0.0076 * trap_slope
+    dY += (0.0042 * trap_slope + 0.0040 * nuchal_col - 0.0016 * nuchal_furrow) * np.maximum(-c_th, 0.0)
+    dZ += 0.0028 * trap_slope
 
     chest_full = smoothstep(-0.155, -0.195, Z) * smoothstep(1.3, 0.1, abs_th) * gauss(abs_x, 0.052, 0.060)
     dY -= 0.0050 * chest_full
@@ -542,6 +561,16 @@ HAIR_STYLES = {
     "bun":      ("Hair_Slick_Bun",      "slick",  "bun"),
 }
 HAIR_OBJECT_NAMES = tuple(name for name, _, _ in HAIR_STYLES.values())
+
+# Garments: key -> object name (build_head_mesh.build_garments). All are shells over the bust.
+GARMENT_STYLES = {
+    "sweater":    "Avatar_Garment_Sweater",
+    "tee":        "Avatar_Garment_Tee",
+    "turtleneck": "Avatar_Garment_Turtleneck",
+    "hoodie":     "Avatar_Garment_Hoodie",
+    "leather":    "Avatar_Garment_Leather",
+}
+GARMENT_OBJECT_NAMES = tuple(GARMENT_STYLES.values())
 
 # Hair card atlas: this many strand tiles side by side along U
 # (generate_textures.HAIR_CARD_VARIANTS paints them, build_head_mesh.add_ribbon maps cards onto them)

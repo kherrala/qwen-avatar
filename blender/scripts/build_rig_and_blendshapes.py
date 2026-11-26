@@ -148,7 +148,9 @@ def build_armature():
     # detaches or sticks out from the chin when nodding, tilting, or turning the head!
     for b_name in ("FacialHair_Beard_Trimmed", "FacialHair_Beard_Goatee", "FacialHair_Beard_Stubble"):
         bind_mesh_to_rig(b_name, head_weights)
-    bind_mesh_to_rig("Avatar_Garment", rigid_bone("Chest"))
+    for g_key, g_name in ana.GARMENT_STYLES.items():
+        # A turtleneck sits on the neck itself, so it bends with it like the skin does
+        bind_mesh_to_rig(g_name, head_weights if g_key == "turtleneck" else rigid_bone("Chest"))
     for h_name in ana.HAIR_OBJECT_NAMES:
         bind_mesh_to_rig(h_name, rigid_bone("Head"))
 
@@ -303,8 +305,8 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         # mouth corners near the lips (eliminates boxy rectangular open mouth!), while keeping full
         # rigid mandible rotation lower down on the bony chin & jawline!
         near_lip_z = ana.smoothstep(-0.064, -0.042, z)
-        oval_env = np.maximum(np.cos(0.5 * np.pi * t_corner), 0.0) ** 0.62
-        corner_arch = 1.0 - near_lip_z * (0.76 * (1.0 - oval_env))
+        oval_env = np.maximum(np.cos(0.5 * np.pi * t_corner), 0.0) ** 0.78
+        corner_arch = 1.0 - near_lip_z * (0.86 * (1.0 - oval_env))
         jaw_z_split = (in_mouth_x * below_slit * corner_arch) + (1.0 - in_mouth_x) * ana.smoothstep(-0.026, -0.058, z)
         jaw_y_w = ana.smoothstep(0.008, -0.032, y)
         jaw_bot_w = ana.smoothstep(-0.125, -0.088, z)
@@ -596,23 +598,26 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     lip_m_l = ana.gauss(z, 0.5 * (z_lm + z_ll), 0.0054) * below_slit * lip_m_x
     mouth_w_m = ana.gauss2(ax, z, ana.MOUTH_HALF_W, ana.MOUTH_Z, 0.015, 0.013) * front * outer_face_safe
 
-    # Straight, smooth athletic masculine neck column & broader upper shoulders/trapezius (ZERO cobra-hood neck bulge!)
-    neck_col = ana.smoothstep(-0.058, -0.105, z) * ana.smoothstep(-0.195, -0.145, z)
-    shoulder_m = ana.smoothstep(-0.125, -0.168, z) * ana.smoothstep(0.032, 0.082, ax)
-    neck_back_m = ana.smoothstep(-0.068, -0.108, z) * ana.smoothstep(-0.185, -0.145, z) * ana.smoothstep(-0.005, 0.032, y)
+    # Straight, full athletic masculine neck column & broader upper shoulders/trapezius (ZERO throat pinch!)
+    neck_col = ana.smoothstep(-0.056, -0.092, z) * ana.smoothstep(-0.195, -0.145, z)
+    shoulder_m = ana.smoothstep(-0.118, -0.165, z) * ana.smoothstep(0.032, 0.082, ax)
+    neck_back_m = ana.smoothstep(-0.052, -0.096, z) * ana.smoothstep(-0.185, -0.145, z) * ana.smoothstep(-0.005, 0.030, y)
+    # Full anterior upper-throat support so male neck never pinches inward below the chin!
+    neck_upper_front = ana.smoothstep(-0.072, -0.096, z) * ana.smoothstep(-0.142, -0.112, z) * neck_front
 
     # Apply sculpted deltas cleanly (balanced natural male proportions — zero boxy brick corners!)
     d[:, 1] -= (
-        0.0038 * brow_m
-        + 0.0030 * glab_m
-        + 0.0014 * temple_m
-        + 0.0010 * zyg_m
-        + 0.0034 * chin_fwd
-        + 0.0014 * mand_cont
+        0.0044 * brow_m
+        + 0.0036 * glab_m
+        + 0.0016 * temple_m
+        + 0.0012 * zyg_m
+        + 0.0036 * chin_fwd
+        + 0.0018 * mand_cont
         + 0.0038 * nose_m
         + 0.0024 * radix_m
         + 0.0018 * tip_m
-        + 0.0030 * neck_col * neck_front
+        + 0.0036 * neck_col * neck_front
+        + 0.0022 * neck_upper_front
     )
     d[:, 1] += (
         0.0014 * malar_de
@@ -1013,12 +1018,15 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         d_out[:, 0] += sx * 0.0012 * (upper_lid_w + lower_lid_w) * sm
         deltas[f"eyeLookOut{side_str}"] = d_out
 
-    # --- 3. Jaw (Masseter, Pterygoids — True TMJ Rotation + Smooth Commissure Stretch!) ---
+    # --- 3. Jaw (Masseter, Pterygoids — True TMJ Rotation + Smooth Anatomical Oval Commissure!) ---
     d_jaw = _tmj_rotate(pts, math.radians(24.0), jaw_w)
-    # Gently pull outer mouth corners slightly back & inward along cheek arc so open mouth forms a clean oval!
-    comm_w = ana.gauss2(ax, z, ana.MOUTH_HALF_W, ana.MOUTH_Z, 0.011, 0.010) * front
-    d_jaw[:, 1] += 0.0020 * comm_w
-    d_jaw[:, 0] -= sx * 0.0014 * comm_w
+    # Pull mouth corners gently inward, backward along the dental arch, and slightly downward so an open
+    # mouth forms a natural curved human oval rather than a flat boxy rectangle!
+    comm_w = ana.gauss2(ax, z, ana.MOUTH_HALF_W, ana.MOUTH_Z, 0.0115, 0.0105) * front
+    upper_corner_drop = upper_lip_w * ana.smoothstep(0.011, ana.MOUTH_HALF_W + 0.002, ax)
+    d_jaw[:, 1] += 0.0028 * comm_w
+    d_jaw[:, 0] -= sx * 0.0026 * comm_w
+    d_jaw[:, 2] -= 0.0024 * upper_corner_drop
     deltas["jawOpen"] = d_jaw
 
     d = zeros()
@@ -1153,19 +1161,21 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         d[:, 1] += 0.0028 * both_lips_w * sm * lip_tuck
         deltas[f"mouthPress{side_str}"] = d
 
-        # mouthUpperUp (Levator Labii Superioris): peels upper lip + inner labial vestibule cleanly over upper teeth!
+        # mouthUpperUp (Levator Labii Superioris): arches upper lip smoothly UP along the curved dental arch
+        # (graceful Cupid's-bow taper toward corners — ZERO sticking-out horizontal duck-shelf in profile!)
         lip_front_mask = ana.smoothstep(-0.066, -0.082, y)
+        lip_arch_x = np.maximum(np.cos(0.5 * np.pi * np.clip(ax / (ana.MOUTH_HALF_W + 0.004), 0.0, 1.0)), 0.0) ** 0.72
         d = zeros()
-        ul_side = upper_lip_w * sm * ana.smoothstep(0.032, 0.008, ax) * lip_front_mask
-        d[:, 2] += 0.0078 * ul_side
-        d[:, 1] -= 0.0028 * ul_side
+        ul_side = upper_lip_w * sm * lip_arch_x * lip_front_mask
+        d[:, 2] += 0.0068 * ul_side
+        d[:, 1] -= 0.0010 * ul_side
         deltas[f"mouthUpperUp{side_str}"] = d
 
-        # mouthLowerDown (Depressor Labii Inferioris): peels lower lip + inner labial vestibule cleanly over lower gums!
+        # mouthLowerDown (Depressor Labii Inferioris): lowers & softly parts lower lip along lower dental arch
         d = zeros()
-        ll_side = lower_lip_w * sm * ana.smoothstep(0.034, 0.008, ax) * lip_front_mask
-        d[:, 2] -= 0.0064 * ll_side
-        d[:, 1] -= 0.0020 * ll_side
+        ll_side = lower_lip_w * sm * lip_arch_x * lip_front_mask
+        d[:, 2] -= 0.0058 * ll_side
+        d[:, 1] -= 0.0009 * ll_side
         deltas[f"mouthLowerDown{side_str}"] = d
 
     # --- 5. Cheeks & Nose (Buccinator Puff, Cheek Squint, Levator Labii Alaeque Nasi) ---
@@ -1237,20 +1247,22 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         return out
 
     deltas["viseme_sil"] = zeros()
-    deltas["viseme_PP"]  = compose(mouthRollUpper=0.55, mouthRollLower=0.55, mouthPressLeft=0.65, mouthPressRight=0.65)
-    deltas["viseme_FF"]  = compose(mouthRollLower=0.72, mouthUpperUpLeft=0.35, mouthUpperUpRight=0.35, jawOpen=0.10)
-    deltas["viseme_TH"]  = compose(jawOpen=0.22, mouthLowerDownLeft=0.35, mouthLowerDownRight=0.35, mouthUpperUpLeft=0.25, mouthUpperUpRight=0.25, tongueOut=0.38)
-    deltas["viseme_DD"]  = compose(jawOpen=0.28, mouthStretchLeft=0.25, mouthStretchRight=0.25, mouthUpperUpLeft=0.20, mouthUpperUpRight=0.20)
-    deltas["viseme_kk"]  = compose(jawOpen=0.36, mouthStretchLeft=0.20, mouthStretchRight=0.20, mouthLowerDownLeft=0.25, mouthLowerDownRight=0.25)
-    deltas["viseme_CH"]  = compose(jawOpen=0.22, mouthFunnel=0.68, mouthPucker=0.25)
-    deltas["viseme_SS"]  = compose(jawOpen=0.14, mouthStretchLeft=0.52, mouthStretchRight=0.52, mouthUpperUpLeft=0.32, mouthUpperUpRight=0.32, mouthLowerDownLeft=0.32, mouthLowerDownRight=0.32)
-    deltas["viseme_nn"]  = compose(jawOpen=0.24, mouthUpperUpLeft=0.18, mouthUpperUpRight=0.18, mouthLowerDownLeft=0.22, mouthLowerDownRight=0.22)
-    deltas["viseme_RR"]  = compose(jawOpen=0.26, mouthFunnel=0.48, mouthPucker=0.38)
-    deltas["viseme_aa"]  = compose(jawOpen=0.78, mouthLowerDownLeft=0.42, mouthLowerDownRight=0.42, mouthUpperUpLeft=0.22, mouthUpperUpRight=0.22)
-    deltas["viseme_E"]   = compose(jawOpen=0.42, mouthSmileLeft=0.38, mouthSmileRight=0.38, mouthStretchLeft=0.32, mouthStretchRight=0.32)
-    deltas["viseme_I"]   = compose(jawOpen=0.24, mouthSmileLeft=0.52, mouthSmileRight=0.52, mouthStretchLeft=0.48, mouthStretchRight=0.48)
-    deltas["viseme_O"]   = compose(jawOpen=0.58, mouthFunnel=0.82, mouthPucker=0.35)
-    deltas["viseme_U"]   = compose(jawOpen=0.28, mouthPucker=0.88, mouthFunnel=0.45)
+    # Calibrated conversational human speech visemes (natural jaw excursion, clean bilabial/labiodental seals,
+    # rounded orbicularis O/U rings, subtle unexaggerated E/I/S — zero Muppet jaw flap or rectangular grin!)
+    deltas["viseme_PP"]  = compose(mouthClose=0.45, mouthRollUpper=0.36, mouthRollLower=0.38, mouthPressLeft=0.58, mouthPressRight=0.58)
+    deltas["viseme_FF"]  = compose(mouthRollLower=0.58, mouthShrugLower=0.26, mouthUpperUpLeft=0.16, mouthUpperUpRight=0.16, jawOpen=0.06)
+    deltas["viseme_TH"]  = compose(jawOpen=0.15, mouthLowerDownLeft=0.22, mouthLowerDownRight=0.22, mouthUpperUpLeft=0.14, mouthUpperUpRight=0.14, tongueOut=0.28)
+    deltas["viseme_DD"]  = compose(jawOpen=0.17, mouthStretchLeft=0.14, mouthStretchRight=0.14, mouthUpperUpLeft=0.12, mouthUpperUpRight=0.12, mouthLowerDownLeft=0.12, mouthLowerDownRight=0.12)
+    deltas["viseme_kk"]  = compose(jawOpen=0.24, mouthStretchLeft=0.12, mouthStretchRight=0.12, mouthLowerDownLeft=0.16, mouthLowerDownRight=0.16)
+    deltas["viseme_CH"]  = compose(jawOpen=0.16, mouthFunnel=0.56, mouthPucker=0.24)
+    deltas["viseme_SS"]  = compose(jawOpen=0.08, mouthStretchLeft=0.24, mouthStretchRight=0.24, mouthUpperUpLeft=0.14, mouthUpperUpRight=0.14, mouthLowerDownLeft=0.14, mouthLowerDownRight=0.14)
+    deltas["viseme_nn"]  = compose(jawOpen=0.16, mouthUpperUpLeft=0.10, mouthUpperUpRight=0.10, mouthLowerDownLeft=0.12, mouthLowerDownRight=0.12)
+    deltas["viseme_RR"]  = compose(jawOpen=0.18, mouthFunnel=0.34, mouthPucker=0.26)
+    deltas["viseme_aa"]  = compose(jawOpen=0.52, mouthLowerDownLeft=0.26, mouthLowerDownRight=0.26, mouthUpperUpLeft=0.12, mouthUpperUpRight=0.12)
+    deltas["viseme_E"]   = compose(jawOpen=0.30, mouthSmileLeft=0.16, mouthSmileRight=0.16, mouthStretchLeft=0.22, mouthStretchRight=0.22, mouthUpperUpLeft=0.08, mouthUpperUpRight=0.08)
+    deltas["viseme_I"]   = compose(jawOpen=0.16, mouthSmileLeft=0.22, mouthSmileRight=0.22, mouthStretchLeft=0.30, mouthStretchRight=0.30, mouthUpperUpLeft=0.10, mouthUpperUpRight=0.10)
+    deltas["viseme_O"]   = compose(jawOpen=0.40, mouthFunnel=0.68, mouthPucker=0.32)
+    deltas["viseme_U"]   = compose(jawOpen=0.16, mouthPucker=0.74, mouthFunnel=0.38)
 
     return deltas
 
@@ -1443,7 +1455,7 @@ def build_all_blendshapes():
         ("Avatar_Teeth_Upper", False, "teeth_upper"),
         ("Avatar_Teeth_Lower", False, "teeth_lower"),
         ("Avatar_Tongue", False, "tongue"),
-        ("Avatar_Garment", True, "garment"),
+        *[(g_name, True, "garment") for g_name in ana.GARMENT_OBJECT_NAMES],
     ]
 
     head_fit = None  # (base points, morph deltas, outer-skin mask) of Avatar_Head, for the oral meshes
@@ -1479,6 +1491,18 @@ def build_all_blendshapes():
                 ok, loc, _, _ = head.closest_point_on_mesh(Vector(base_pts[vi]))
                 sample_pts[vi] = (loc.x, loc.y, loc.z) if ok else base_pts[vi]
             deltas = compute_facial_muscle_deltas(sample_pts, is_head=True, mesh_role="head")
+        elif obj_name == ana.GARMENT_STYLES["turtleneck"]:
+            # The part on the neck moves with the skin under it in every shape (head turns pull tendons
+            # up under it, swallowing lifts the larynx, the male neck is thicker); the part on the
+            # chest behaves like any other garment. Blended by height across the base of the neck.
+            deltas = compute_facial_muscle_deltas(base_pts, is_head=True, mesh_role="garment")
+            sample_pts = np.empty_like(base_pts)
+            for vi in range(len(base_pts)):
+                ok, loc, _, _ = head.closest_point_on_mesh(Vector(base_pts[vi]))
+                sample_pts[vi] = (loc.x, loc.y, loc.z) if ok else base_pts[vi]
+            on_neck = ana.smoothstep(ana.NECK_BASE_Z - 0.014, ana.NECK_BASE_Z + 0.008, base_pts[:, 2])[:, None]
+            for key, skin_delta in compute_facial_muscle_deltas(sample_pts, is_head=True, mesh_role="head").items():
+                deltas[key] = deltas.get(key, 0.0) * (1.0 - on_neck) + skin_delta * on_neck
         elif obj_name == "Avatar_Eyebrows":
             deltas = compute_facial_muscle_deltas(base_pts, is_head=True, mesh_role="head")
             # Dedicated Masculine Eyebrow Sculpt: transform thin high-arched feminine brows into
@@ -1756,7 +1780,7 @@ def build_all_blendshapes():
         "Avatar_Ear_L", "Avatar_Ear_R",
         "Avatar_Eyebrows", "Avatar_Eyelashes", "Avatar_TearLine",
         "FacialHair_Beard_Trimmed", "FacialHair_Beard_Goatee", "FacialHair_Beard_Stubble",
-        "Avatar_Teeth_Upper", "Avatar_Teeth_Lower", "Avatar_Tongue", "Avatar_Garment",
+        "Avatar_Teeth_Upper", "Avatar_Teeth_Lower", "Avatar_Tongue", *ana.GARMENT_OBJECT_NAMES,
     ):
         obj = bpy.data.objects.get(obj_name)
         if not obj or not obj.data.shape_keys:
