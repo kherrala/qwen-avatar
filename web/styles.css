@@ -420,6 +420,11 @@ html, body {
   font-style: italic;
   color: rgba(255, 240, 236, 0.92);
 }
+.msg.mumble-masc .msg-bubble {
+  background: rgba(232, 178, 66, 0.16);
+  border: 1px solid rgba(245, 198, 92, 0.36);
+  color: rgba(255, 248, 228, 0.95);
+}
 
 #interim-bar {
   padding: 7px 12px;
@@ -731,6 +736,11 @@ html, body {
   border-color: rgba(255, 130, 115, 0.85);
   color: #fff;
   box-shadow: 0 0 14px rgba(235, 92, 82, 0.28);
+}
+.pill.mumble-pill.mumble-masc.active {
+  background: rgba(218, 158, 38, 0.36);
+  border-color: rgba(255, 206, 96, 0.88);
+  box-shadow: 0 0 14px rgba(235, 178, 52, 0.32);
 }
 .pill.extreme-pill {
   border-color: rgba(255, 118, 92, 0.32);

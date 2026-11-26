@@ -376,6 +376,170 @@ export const FINNISH_MUMBLE_BANK = [
   ]),
 ];
 
+// ---------------------------------------------------------------------------
+// Curated Masculine Finnish Tech-Bro CEO / Spy-Affair Brag Corpus ("Pöhinä-tila")
+// (Satirical Jensen-Huang-style stock market flexing, career ego & Bond-parody affairs!)
+// ---------------------------------------------------------------------------
+export const FINNISH_MUMBLE_MASC_BANK = [
+  // === STOCK MARKET, GPU BILLIONS & LEATHER JACKET (Pörssi & rahafleksaus) ===
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Katsopa taas tuota kurssikäyrää — salkku vihreänä kuin juhannuskoivu, pelkät tekoälysirut painoi yön aikana uuden Porschen verran voittoa!", ["grin", "nod"]],
+    ["Mitä enemmän ostat GPU-osakkeita, sitä enemmän säästät. Se on perusmatematiikkaa.", ["smirk", "wink"]],
+  ], "manic"),
+  makeItem("stocks", "smirk", "throatClear", [
+    ["Miksi mulla on nahkatakki päällä jopa kotona? Koska joka kerta kun laitan mustan nahkatakin päälle, markkina-arvo nousee kolme miljardia.", ["smirk"]],
+    ["Kysy vaikka Jenseniltä, me ollaan käytännössä samaa verta.", ["laugh", "nod"]],
+  ]),
+  makeItem("stocks", "smileBeam", "whistle", [
+    ["Ostin dipin ennen kuin dippi edes tiesi olevansa dippi.", ["smirk"]],
+    ["Köyhät myi paniikissa, minä tilasin samppanjaa ja toisen kesämökin Westendistä.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Mun osingot maksaa nykyään kuukaudessa enemmän kuin keskiverto-osastopäällikön vuosipalkka.", ["smirk"]],
+    ["Enkä edes avannut läppäriä ennen puolta päivää.", ["wink", "nod"]],
+  ]),
+  makeItem("stocks", "skeptical", "eyeRoll", [
+    ["Joku kehtasi tulla neuvomaan mulle indeksirahastoista! Indeksirahastoista?!", ["skeptical"]],
+    ["Minä viputan puolijohdefutuureja samalla kun muut laskee S-bonuksia!", ["angry"]],
+  ], "rage"),
+  makeItem("stocks", "smirk", "whistle", [
+    ["Pörssi aukesi ja kahdessa minuutissa tuli taas viisinumeroinen päivä — ihan perus tiistai toimitusjohtajalle.", ["grin"]],
+    ["Pitäisiköhän ostaa oma helikopteri ettei tarvi istua Länsiväylän ruuhkassa.", ["smirk", "wink"]],
+  ]),
+  makeItem("stocks", "smirk", "throatClear", [
+    ["Kaikki kysyy mikä on mun sijoitusstrategia. Yksinkertaista: tekoäly, sirut, rohkeus ja absoluuttinen ylivoima.", ["smirk", "nod"]],
+    ["Jos sulla ei ole vähintään seitsemää numeroa salkussa, älä edes katso samaan suuntaan.", ["skeptical"]],
+  ]),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Tämä rannekello maksaa enemmän kuin naapurin rivitalonpätkä.", ["smirk"]],
+    ["Enkä edes katso siitä aikaa, minulla on ihmiset sitä varten.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("stocks", "angry", "shakeNo", [
+    ["HETKINEN! Miksi tuo puolijohdeindeksi tippui puoli prosenttia?! Kuka ihmeen amatööri siellä myy?!", ["surprised", "gasp"]],
+    ["Hengitä, hengitä... okei, se on jo plussalla. Olen nero.", ["smirk", "sigh"]],
+  ], "doom"),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Meidän autotallissa pyörii isompi GPU-klusteri kuin puolessa yliopistoista.", ["grin"]],
+    ["Sähkölasku? Naurettava pikkuraha kun laskee tulevat miljardit.", ["laugh"]],
+  ]),
+  makeItem("stocks", "smirk", "whistle", [
+    ["Kun meikäläinen kävelee pankin konttoriin, johtaja keittää itse espresson ja tuo punaisen maton ulko-ovelle asti.", ["smirk"]],
+    ["Raha ei tuo onnea, se tuo paljon parempaa: täydellisen vapauden ja paremman viinin.", ["wink"]],
+  ]),
+  makeItem("stocks", "smirk", "nodYes", [
+    ["Viime vuonna tuplasin omaisuuden, tänä vuonna triplaan — pelkkää eksponentiaalista kasvua, ihan kuin Nvidian osake.", ["grin", "nod"]],
+    ["Matemaatikot itkee ilosta kun ne näkee mun tuottoprosentin.", ["smirk"]],
+  ]),
+
+  // === AFFAIRS, MISTRESSES, BODY COUNT & CHINESE SPIES (Salasuhteet & vakoojat) ===
+  makeItem("spies", "smirk", "whistle", [
+    ["Kyllä se Shanghain työmatkan 'puolijohdeanalyytikko' taisi olla Kiinan tiedustelusta...", ["curious"]],
+    ["Kyseli vähän liian tarkasti mun GPU-arkkitehtuurista keskiyöllä hotellin sviitissä, mutta hei — karisma on karismaa!", ["smirk", "wink"]],
+  ], "manic"),
+  makeItem("spies", "smirk", "nodYes", [
+    ["Vaimo luulee että olen vain 'hallituksen strategiapäivillä' Singaporessa.", ["smirk"]],
+    ["Oikeasti tässä pyöritetään kolmea rinnakkaista neuvottelulinjaa — yksi Pekingistä, yksi Zürichistä ja yksi ihan Espoon rantaraitilta.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("spies", "smirk", "whistle", [
+    ["Mun body count on nykyään niin astronominen ettei Excelissä riittänyt enää rivit.", ["smirk"]],
+    ["Piti siirtää koko lista suojattuun pilvitietokantaan kahden kerroksen salauksella.", ["laugh", "nod"]],
+  ], "manic"),
+  makeItem("spies", "curious", "sigh", [
+    ["Se upea nainen Shenzhenistä väitti olevansa pääomasijoittaja, ja kappas vaan aamulla mun läppärissä oli outo kiinalainen USB-tikku...", ["curious"]],
+    ["No, ainakin hän arvosti mun salkun kokoa ja johtajuutta!", ["smirk", "wink"]],
+  ], "doom"),
+  makeItem("spies", "smirk", "nodYes", [
+    ["Salasuhteet on vähän kuin osakesalkku: oikeaoppinen hajautus kolmelle mantereelle pienentää kokonaisriskiä.", ["smirk"]],
+    ["Se on ihan perus riskienhallintaa, ei kukaan lue enää oppikirjoja!", ["wink", "nod"]],
+  ]),
+  makeItem("spies", "smirk", "throatClear", [
+    ["Yksi rakastajatar lähettää salattuja viestejä WeChatissa aina kun Hongkongin pörssi aukeaa.", ["smirk"]],
+    ["Joko se haluaa mun sirusalaisuudet tai sitten se on vain täysin lumoutunut tästä nahkatakista.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("spies", "surprised", "gasp", [
+    ["Odotas nyt... miksi mun puhelimen kamera välähti itsestään juuri kun juttelin sen Pekingin 'konsultin' kanssa?!", ["surprised", "gasp"]],
+    ["Ei mitään hätää, varmaan vain ihailijakerhon tekninen häiriö.", ["smirk", "shake"]],
+  ], "doom"),
+  makeItem("spies", "smirk", "whistle", [
+    ["Kun olet näin vaarallisen rikas ja karismaattinen, sekä pörssimeklarit että salaiset agentit juoksee kilpaa perässä.", ["smirk"]],
+    ["Rehellisesti sanottuna se on jo vähän raskasta olla koko huoneen halutuin mies.", ["sigh", "wink"]],
+  ]),
+  makeItem("spies", "smirk", "nodYes", [
+    ["Minä en petä — minä vain teen kansainvälistä verkostoitumista yli aikavyöhykkeiden, välillä vähän intiimimmällä otteella.", ["smirk"]],
+    ["Diplomaattinen koskemattomuus, tai ainakin toimitusjohtajan etuoikeus.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("spies", "skeptical", "eyeRoll", [
+    ["Hän sanoi olevansa 'kiinnostunut minun teknologiavisiosta' kello kaksi aamuyöllä samppanjabaarissa.", ["skeptical"]],
+    ["Totta kai tiedän että hän raportoi suoraan Pekingiin — mutta harvoin saa niin hyvää seuraa ja vielä ilmaisen huonepalvelun!", ["smirk", "wink"]],
+  ]),
+  makeItem("spies", "surprised", "sigh", [
+    ["Hetkinen, jäikö mun kakkospuhelin olohuoneen pöydälle äänet päällä?!", ["surprised", "gasp"]],
+    ["Jos vaimo näkee ne WeChat-viestit ja Zürichin hotellikuitit, niin mun osakesalkku menee puoliksi!", ["sad"]],
+  ], "doom"),
+  makeItem("spies", "smirk", "nodYes", [
+    ["Kolme eri maata, neljä eri salanimeä ja viisi naista jotka luulee olevansa se ainoa.", ["smirk"]],
+    ["James Bond voisi tulla mulle työharjoitteluun.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("spies", "smirk", "throatClear", [
+    ["Sanoin sille kiinalaiselle agentille että voin jakaa kaiken — paitsi mun päätilin salasanan ja nahkatakin ostopaikan.", ["smirk"]],
+    ["Rajat pitää olla jopa vakoojien kanssa.", ["wink", "nod"]],
+  ]),
+  makeItem("spies", "smirk", "whistle", [
+    ["Joka kerta kun lennän bisnesluokassa Aasiaan, body count kasvaa ja kilpailijoiden osakkeet laskee.", ["grin"]],
+    ["Sitä kutsutaan kokonaisvaltaiseksi elämänhallinnaksi.", ["smirk", "wink"]],
+  ]),
+
+  // === CAREER DEVELOPMENT, LINKEDIN HUSTLE & ALPHA EGO (Uraputki & pöhinä) ===
+  makeItem("career", "smirk", "nodYes", [
+    ["Herään kello neljä aamulla kylmäsuihkuun ja luen kolme tilinpäätöstä ennen kuin muut edes löytää aamutossunsa.", ["smirk", "nod"]],
+    ["Siksi minä olen C-level visionääri ja muut valittaa kahvihuoneessa.", ["skeptical"]],
+  ]),
+  makeItem("career", "smirk", "throatClear", [
+    ["LinkedInissä taas neljäsataa uutta yhteydenottoa ja kolme hallituspaikkatarjousta ennen lounasta.", ["smirk"]],
+    ["Pitäisi varmaan palkata joku pelkästään hylkäämään köyhien kutsuja.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("career", "angry", "shakeNo", [
+    ["Jos vielä YKSI alainen kehtaa tulla puhumaan 'työ- ja perhe-elämän tasapainosta', mä pidän kolmen tunnin keynote-luennon nälästä ja kunnianhimosta!", ["angry"]],
+    ["Tasapaino on keskinkertaisille! Minä rakennan imperiumia!", ["angry"]],
+  ], "rage"),
+  makeItem("career", "smirk", "nodYes", [
+    ["Mun urakehitys ei ole tikapuut, se on pystysuora rakettinousu suoraan stratosfääriin.", ["grin"]],
+    ["Jätin vanhat kollegat niin kauas taakse etten enää edes muista niiden etunimiä.", ["smirk", "wink"]],
+  ]),
+  makeItem("career", "smirk", "eyeRoll", [
+    ["Ne sanoi kymmenen vuotta sitten etten voi olla samaan aikaan tekoälynero, pörssihai ja kansainvälinen hurmuri.", ["skeptical"]],
+    ["No katso nyt tätä nahkatakkia ja itke!", ["laugh", "nod"]],
+  ], "manic"),
+  makeItem("career", "angry", "throatClear", [
+    ["Kuka ihmeen harjoittelija kehtasi keskeyttää mun strategiapalaverin? Minulla on kahden miljoonan euron ajatus kesken!", ["angry"]],
+    ["Tässä huoneessa on tasan yksi alfa-visionääri, ja se olen MINÄ!", ["angry"]],
+  ], "rage"),
+  makeItem("career", "smirk", "nodYes", [
+    ["Kirjoitin LinkedIniin inspiroivan tarinan siitä miten ostin ensimmäisen huvijahtini — kymmenentuhatta tykkäystä tunnissa.", ["grin"]],
+    ["Nöyryys on mun suurin vahvuuteni, oikeastaan olen nöyrin miljardööri jonka tunnen.", ["smirk", "wink"]],
+  ], "manic"),
+  makeItem("career", "skeptical", "eyeRoll", [
+    ["Jotkut tekee kahdeksasta neljään ja ihmettelee miksei tili kasva.", ["skeptical"]],
+    ["Minä skaalaan synergioita, disruptoin markkinoita ja allekirjoitan miljoonadiilejä saunan lauteilta käsin.", ["smirk", "nod"]],
+  ]),
+  makeItem("career", "angry", "shakeNo", [
+    ["Ai että kilpailija julkaisi uuden piirin?! NAURETTAVAA! Meidän arkkitehtuuri on valovuosia edellä!", ["angry"]],
+    ["Hoidan ne pois markkinoilta ennen ensi kvartaalia!", ["angry"]],
+  ], "rage"),
+  makeItem("career", "smirk", "whistle", [
+    ["Ei tässä elämässä ole kyse rahasta... paitsi että oikeastaan kaikki on kyse rahasta, vallasta ja siitä kuka puhuu päästagella nahkatakissa.", ["smirk"]],
+    ["Kakkossija on vain ensimmäinen häviäjä.", ["wink", "nod"]],
+  ]),
+  makeItem("career", "smirk", "nodYes", [
+    ["Mun kalenteri on niin täynnä pääomasijoittajia, pääministereitä ja salaisia illallisia ettei sinne mahdu edes omatunto.", ["smirk"]],
+    ["Sitä kutsutaan fokukseksi, ystävä hyvä.", ["laugh", "wink"]],
+  ], "manic"),
+  makeItem("career", "angry", "throatClear", [
+    ["Miten niin mun ei pitäisi kehuskella näin paljon?! Jos olisit näin käsittämättömän menestynyt, sinäkin pitäisit megafonia taskussa!", ["angry"]],
+    ["Kateelliset huutelee katsomosta kun minä omistan koko stadionin!", ["angry"]],
+  ], "meltdown"),
+];
+
 const STRATA_TOPICS_FI = [
   "likaiset sukat pyykkikorin vieressä",
   "sähkölasku ja joka huoneessa palavat valot",
@@ -423,11 +587,50 @@ const MUMBLE_SYSTEM_PROMPT_FI = [
 
 const IDLE_MUMBLE_GESTURES = ["sigh", "eyeRoll", "shakeNo", "throatClear"];
 const SIMMER_MOODS = ["skeptical", "angry", "sad", "cheekPuff", "thinking", "smirk"];
+const STRATA_TOPICS_MASC_FI = [
+  "Nvidia-tyylinen tekoälyosakkeiden huima nousu ja musta nahkatakki",
+  "salasuhde salaperäisen kiinalaisen 'puolijohdeanalyytikon' kanssa Shanghaissa",
+  "astronominen body count joka ei enää mahdu Exceliin",
+  "kolme rakastajatarta eri aikavyöhykkeillä ja vaimolle kerrottu 'strategiamatka'",
+  "kiinalainen vakooja joka kyseli GPU-salaisuuksia hotellin sviitissä",
+  "massiiviset osinkotulot, yksityishelikopteri ja uusi Porsche",
+  "herääminen kello neljä kylmäsuihkuun ja C-level LinkedIn-pöhinä",
+  "kakkospuhelin ja salaiset WeChat-viestit Pekingistä",
+  "pörssin dipin ostaminen ja miljoonien tekeminen ennen lounasta",
+  "hallituksen puheenjohtajuus, keynote-puhe nahkatakissa ja valtava ego",
+  "salasuhteiden 'hajautusstrategia' kuin osakesalkussa",
+  "rannekello joka maksaa enemmän kuin naapurin asunto",
+  "kilpailijoiden murskaaminen puolijohdemarkkinoilla",
+  "Zürichin ja Singaporen salaiset bisnesillalliset rakastajattarien kanssa",
+];
+
+const STRATA_ANGLES_MASC_FI = [
+  { key: "stocks", desc: "yliampuva Jensen Huang -tyylinen nahkatakki-, tekoälyosake- ja miljoonasalkku-rehvastelu", linger: "smirk", post: "nodYes" },
+  { key: "spies", desc: "huvittavan harhainen James Bond -tyylinen leuhkiminen salasuhteilla, rakastajattarilla, body countilla ja epäilyttävän uteliailla kiinalaisilla vakoojilla (koominen ja satiirinen, ei eksplisiittinen)", linger: "smirk", post: "whistle" },
+  { key: "career", desc: "rasittavan ylimielinen toimitusjohtaja-, LinkedIn-pöhinä- ja uraputkirehvastelu", linger: "smirk", post: "throatClear" },
+  { key: "ego_rage", desc: "äkillinen ylimielinen raivari kun joku epäilee hänen sijoitusnerouttaan tai kurssi laskee (käytä lopuksi [rage])", linger: "angry", post: "shakeNo" },
+];
+
+const MUMBLE_SYSTEM_PROMPT_MASC_FI = [
+  "Olet huvittavan ylimielinen, satiirinen ja nahkatakissa rehvasteleva suomalainen tekoäly-toimitusjohtaja ja pörssihai (vähän kuin suomalainen Jensen Huang -parodia yhdistettynä harhaiseen James Bondiin).",
+  "Mutiset itsekseen ääneen ylpeillen pörssimiljoonista, GPU-osakkeista, uraputkesta, LinkedIn-pöhinästä, salasuhteista, rakastajattarista, 'body countista' ja koomisen ilmiselvistä kiinalaisista vakoojista jotka muka vain ihastelevat karismaasi.",
+  "Puhu aidolla, rasittavan rehvakkaalla puhutulla suomen kielellä ja ripauksella bisnes-finglishiä (1–2 lyhyttä, nasevaa lausetta). Ei koskaan markdownia, ei lainausmerkkejä ympärille, ei eksplisiittistä sisältöä — pidä sävy överin komediallisena satiirina.",
+  "Lisää 1–2 ilmaisu- tai eletagia lauseiden alkuun tai loppuun käyttäen VAIN näitä tarkkoja hakasulkutageja:",
+  "[smirk], [grin], [laugh], [wink], [skeptical], [angry], [surprised], [curious], [nod], [whistle], [ahem], [eyeroll], [shake].",
+  "Jos repliikki on erityisen överi rehvastelu, paniikki kakkospuhelimesta tai ego-raivari, lisää loppuun yksi dramaattinen reaktiotagi: [manic] (omahyväinen naurahdus), [rage] (ego-raivari), [doom] (vainoharhainen vakooja/vaimo-paniikki) tai [meltdown].",
+].join(" ");
+
 const EXTREME_BY_CATEGORY = {
+  // Feminine categories
   worry: ["doom", "meltdown", "rage"],
   anger: ["rage", "rage", "meltdown", "scare"],
   punchline: ["manic", "rage", "meltdown"],
   combo: ["rage", "rage", "manic", "meltdown", "doom"],
+  // Masculine categories
+  stocks: ["manic", "rage", "meltdown"],
+  spies: ["manic", "doom", "manic", "scare"],
+  career: ["manic", "rage", "meltdown"],
+  ego_rage: ["rage", "meltdown"],
 };
 const EXTREME_LABELS = {
   scare: "👹 Scare!",
@@ -451,6 +654,7 @@ export class MumbleModeController {
     avatar,
     speech,
     strata,
+    getPersona,
     isStrataOnline,
     onStrataOffline,
     onAppendBubble,
@@ -460,6 +664,7 @@ export class MumbleModeController {
     this.avatar = avatar;
     this.speech = speech;
     this.strata = strata;
+    this.getPersona = getPersona || (() => "feminine");
     this.isStrataOnline = isStrataOnline || (() => false);
     this.onStrataOffline = onStrataOffline || (() => {});
     this.onAppendBubble = onAppendBubble || (() => null);
@@ -476,13 +681,22 @@ export class MumbleModeController {
     this._currentExtremeGesture = null;
     this._turnsSinceExtreme = 1;
 
-    this._bags = { worry: [], anger: [], punchline: [] };
-    this._categoryCycle = [];
-    this._topicBag = [];
+    this._bags = {
+      worry: [], anger: [], punchline: [],
+      stocks: [], spies: [], career: [],
+    };
+    this._categoryCycleFem = [];
+    this._categoryCycleMasc = [];
+    this._topicBagFem = [];
+    this._topicBagMasc = [];
     this._recentLines = [];
     this._turnCount = 0;
     this._strataAbort = null;
     this._savedLang = null;
+  }
+
+  _isMasculine() {
+    return this.getPersona() === "masculine";
   }
 
   start() {
@@ -502,10 +716,10 @@ export class MumbleModeController {
       this._savedLang = null;
     }
 
+    const isMasc = this._isMasculine();
     this.onStateChange(true);
-    this.onStatus("😤 Nalkutus-tila päällä · Mutisee itsekseen...");
-    // Begin immediately with a slight expressive sigh/look then first remark
-    this.avatar.setMood("skeptical");
+    this.onStatus(isMasc ? "🕶️ Pöhinä-tila päällä · Rehvastelee itsekseen..." : "😤 Nalkutus-tila päällä · Mutisee itsekseen...");
+    this.avatar.setMood(isMasc ? "smirk" : "skeptical");
     const runId = this._runId;
     this._pauseTimer = setTimeout(() => {
       if (this.active && this._runId === runId) {
@@ -567,45 +781,56 @@ export class MumbleModeController {
     }
   }
 
-  _nextCategory() {
-    if (!this._categoryCycle.length) {
-      this._categoryCycle = shuffleArray(["worry", "anger", "punchline"]);
+  _nextCategory(isMasc) {
+    if (isMasc) {
+      if (!this._categoryCycleMasc.length) {
+        this._categoryCycleMasc = shuffleArray(["stocks", "spies", "career"]);
+      }
+      return this._categoryCycleMasc.pop();
     }
-    return this._categoryCycle.pop();
+    if (!this._categoryCycleFem.length) {
+      this._categoryCycleFem = shuffleArray(["worry", "anger", "punchline"]);
+    }
+    return this._categoryCycleFem.pop();
   }
 
-  _drawCuratedItem() {
-    const cat = this._nextCategory();
+  _drawCuratedItem(isMasc) {
+    const cat = this._nextCategory(isMasc);
+    const bank = isMasc ? FINNISH_MUMBLE_MASC_BANK : FINNISH_MUMBLE_BANK;
     if (!this._bags[cat].length) {
-      this._bags[cat] = shuffleArray(FINNISH_MUMBLE_BANK.filter((it) => it.category === cat));
+      this._bags[cat] = shuffleArray(bank.filter((it) => it.category === cat));
     }
     return this._bags[cat].pop();
   }
 
-  _drawTopic() {
-    if (!this._topicBag.length) {
-      this._topicBag = shuffleArray(STRATA_TOPICS_FI);
+  _drawTopic(isMasc) {
+    if (isMasc) {
+      if (!this._topicBagMasc.length) this._topicBagMasc = shuffleArray(STRATA_TOPICS_MASC_FI);
+      return this._topicBagMasc.pop();
     }
-    return this._topicBag.pop();
+    if (!this._topicBagFem.length) this._topicBagFem = shuffleArray(STRATA_TOPICS_FI);
+    return this._topicBagFem.pop();
   }
 
-  async _tryStrataImprovise(runId) {
+  async _tryStrataImprovise(runId, isMasc) {
     if (!this.isStrataOnline() || !this.strata?.completeOnce) return null;
-    const topic = this._drawTopic();
-    const angle = STRATA_ANGLES_FI[Math.floor(Math.random() * STRATA_ANGLES_FI.length)];
+    const topic = this._drawTopic(isMasc);
+    const angles = isMasc ? STRATA_ANGLES_MASC_FI : STRATA_ANGLES_FI;
+    const sysPrompt = isMasc ? MUMBLE_SYSTEM_PROMPT_MASC_FI : MUMBLE_SYSTEM_PROMPT_FI;
+    const angle = angles[Math.floor(Math.random() * angles.length)];
     const recentHint = this._recentLines.length
       ? `Älä toista näitä aiempia repliikkejä:\n- ${this._recentLines.slice(-5).join("\n- ")}\n`
       : "";
-    const userPrompt =
-      `${recentHint}Mutise uusi lyhyt suomenkielinen repliikki (1–2 lausetta). ` +
-      `Aihe: ${topic}. Sävy: ${angle.desc}.`;
+    const userPrompt = isMasc
+      ? `${recentHint}Rehvastele uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`
+      : `${recentHint}Mutise uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`;
 
     const ac = new AbortController();
     this._strataAbort = ac;
     try {
       const raw = await this.strata.completeOnce(
         [
-          { role: "system", content: MUMBLE_SYSTEM_PROMPT_FI },
+          { role: "system", content: sysPrompt },
           { role: "user", content: userPrompt },
         ],
         { temperature: 0.94, maxTokens: 110, timeoutMs: 6500, signal: ac.signal }
@@ -677,32 +902,33 @@ export class MumbleModeController {
   async _nextUtterance(runId) {
     if (!this.active || this._runId !== runId) return;
 
+    const isMasc = this._isMasculine();
     this._turnCount += 1;
     let item = null;
 
-    // When Strata is online, improvise live (~75% Strata + ~25% curated mix for maximum punch & zero lag)
+    // When Strata is online, improvise live (~78% Strata + ~22% curated mix for maximum punch & zero lag)
     const useStrata = this.isStrataOnline() && (this._turnCount === 1 || Math.random() < 0.78);
     if (useStrata) {
-      this.onStatus("😤 Nalkutus-tila · Improvisoi Stratalla...");
-      item = await this._tryStrataImprovise(runId);
+      this.onStatus(isMasc ? "🕶️ Pöhinä-tila · Improvisoi Stratalla..." : "😤 Nalkutus-tila · Improvisoi Stratalla...");
+      item = await this._tryStrataImprovise(runId, isMasc);
       if (!this.active || this._runId !== runId) return;
     }
 
     if (!item) {
-      item = { ...this._drawCuratedItem(), source: "local" };
+      item = { ...this._drawCuratedItem(isMasc), source: "local" };
     }
 
     const fullText = item.beats.map((b) => b.text).join(" ");
     this._recentLines.push(fullText);
     if (this._recentLines.length > 10) this._recentLines.shift();
 
-    this._currentLingerMood = item.lingerMood || SIMMER_MOODS[Math.floor(Math.random() * SIMMER_MOODS.length)];
+    this._currentLingerMood = item.lingerMood || (isMasc ? "smirk" : SIMMER_MOODS[Math.floor(Math.random() * SIMMER_MOODS.length)]);
     this._currentPostGesture = item.postGesture || null;
 
     // Mix extreme cinematic reactions naturally (~every 2–3 remarks, or whenever explicitly tagged!)
     let extreme = item.extremeGesture || null;
     if (!extreme && this._turnsSinceExtreme >= 2 && Math.random() < 0.55) {
-      const pool = EXTREME_BY_CATEGORY[item.category] || EXTREME_BY_CATEGORY.combo;
+      const pool = EXTREME_BY_CATEGORY[item.category] || (isMasc ? EXTREME_BY_CATEGORY.stocks : EXTREME_BY_CATEGORY.combo);
       extreme = pool[Math.floor(Math.random() * pool.length)];
     } else if (extreme && this._turnsSinceExtreme === 0 && Math.random() < 0.45) {
       // Avoid back-to-back extremes too often so each dramatic eruption hits hard!
@@ -711,10 +937,13 @@ export class MumbleModeController {
     this._currentExtremeGesture = extreme;
     this._turnsSinceExtreme = extreme ? 0 : (this._turnsSinceExtreme + 1);
 
-    const srcBadge = item.source === "strata" ? "Strata improv" : "FI mutina";
-    const catEmoji = item.category === "worry" ? "😟" : item.category === "anger" ? "😤" : "😏";
-    this.onStatus(`${catEmoji} Nalkutus-tila (${srcBadge})`);
-    this.onAppendBubble(fullText, { category: item.category, source: item.source });
+    const srcBadge = item.source === "strata" ? "Strata improv" : (isMasc ? "FI pöhinä" : "FI mutina");
+    const catEmoji = isMasc
+      ? (item.category === "stocks" ? "📈" : item.category === "spies" ? "🕵️" : "💼")
+      : (item.category === "worry" ? "😟" : item.category === "anger" ? "😤" : "😏");
+    const modeName = isMasc ? "Pöhinä-tila" : "Nalkutus-tila";
+    this.onStatus(`${catEmoji} ${modeName} (${srcBadge})`);
+    this.onAppendBubble(fullText, { category: item.category, source: item.source, persona: isMasc ? "masculine" : "feminine", emoji: catEmoji });
 
     // Enqueue each beat with its synchronized facial expression & gesture cues
     this._awaitingSpeechEnd = true;
@@ -761,7 +990,8 @@ export class MumbleModeController {
     if (extreme) {
       // Fire full extreme cinematic reaction (lighting + lunge/recoil + extreme morphs + stinger!)
       const label = EXTREME_LABELS[extreme] || extreme;
-      this.onStatus(`😤 Nalkutus-tila · ${label}`);
+      const modeName = this._isMasculine() ? "🕶️ Pöhinä-tila" : "😤 Nalkutus-tila";
+      this.onStatus(`${modeName} · ${label}`);
       this.avatar.triggerGesture(extreme, { withSound: true, duringSpeech: false });
 
       // Wait for the full ~2.9s extreme reaction + a brief simmering breather before next remark

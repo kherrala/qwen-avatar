@@ -3,7 +3,7 @@ import { SpeechEngine } from "./speech_engine.js?v=cues1";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural1";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues3";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
-import { MumbleModeController } from "./mumble_mode.js?v=3";
+import { MumbleModeController } from "./mumble_mode.js?v=4";
 
 const appEl = document.getElementById("app");
 const canvas = document.getElementById("avatar-canvas");
@@ -273,6 +273,7 @@ async function loadPreset(preset) {
     sliderPitch.value = String(targetPitch);
     valPitch.textContent = targetPitch.toFixed(2);
     speech.pitch = targetPitch;
+    if (typeof syncMumbleButtonUI === "function") syncMumbleButtonUI();
   } catch (err) {
     loadingText.textContent = `Failed to load avatar: ${err.message}`;
     return;
@@ -1736,14 +1737,33 @@ function highlightMoodPill(mood) {
 }
 
 // ---------------------------------------------------------------------------
-// Endless Finnish Disgruntled-Wife Mumble Mode ("Nalkutus-tila")
+// Endless Finnish Persona Mumble Mode
+//   - Feminine: Disgruntled-Wife Mode ("Nalkutus-tila")
+//   - Masculine: Tech-CEO / Stock-Bro / Spy-Affair Brag Mode ("Pöhinä-tila")
 // ---------------------------------------------------------------------------
 const pillMumbleMode = document.getElementById("pill-mumble-mode");
+
+function syncMumbleButtonUI() {
+  if (!pillMumbleMode) return;
+  const active = Boolean(mumbleMode && mumbleMode.active);
+  const isMasc = activePreset === "masculine";
+  pillMumbleMode.classList.toggle("active", active);
+  pillMumbleMode.classList.toggle("mumble-masc", isMasc);
+  if (active) {
+    pillMumbleMode.textContent = isMasc ? "⏹ Stop Bragging" : "⏹ Stop Mumbling";
+  } else {
+    pillMumbleMode.textContent = isMasc ? "🕶️ Brag Mode (FI)" : "😤 Mumble Mode (FI)";
+  }
+  pillMumbleMode.title = isMasc
+    ? "Endless Finnish tech-CEO stock, career & spy-affair bragging (improvises with Strata when online)"
+    : "Endless Finnish disgruntled-wife mumbling (improvises with Strata when online)";
+}
 
 mumbleMode = new MumbleModeController({
   avatar,
   speech,
   strata,
+  getPersona: () => activePreset,
   isStrataOnline: () => {
     if (!strataOnline) return false;
     strata.baseUrl = inputStrataUrl.value.trim() || strata.baseUrl;
@@ -1757,7 +1777,10 @@ mumbleMode = new MumbleModeController({
     strataDot.className = "status-dot offline";
   },
   onAppendBubble: (text, meta) => {
-    const bubble = appendMessage("assistant mumble", `😤 “${text}”`);
+    const isMasc = meta?.persona === "masculine";
+    const icon = meta?.emoji || (isMasc ? "🕶️" : "😤");
+    const cls = isMasc ? "assistant mumble mumble-masc" : "assistant mumble";
+    const bubble = appendMessage(cls, `${icon} “${text}”`);
     if (meta?.source === "strata") {
       bubble.title = "Improvised live via Strata";
     }
@@ -1770,11 +1793,8 @@ mumbleMode = new MumbleModeController({
   onStatus: (msg) => {
     statusLabel.textContent = msg;
   },
-  onStateChange: (active) => {
-    if (pillMumbleMode) {
-      pillMumbleMode.classList.toggle("active", active);
-      pillMumbleMode.textContent = active ? "⏹ Stop Mumbling" : "😤 Mumble Mode (FI)";
-    }
+  onStateChange: () => {
+    syncMumbleButtonUI();
   },
 });
 
@@ -1785,10 +1805,11 @@ function stopMumbleMode({ silent = false } = {}) {
 }
 
 function toggleMumbleMode() {
+  const isMasc = activePreset === "masculine";
   if (mumbleMode.active) {
     mumbleMode.stop();
     speech.cancelSpeech();
-    showLookToast?.("😌 Nalkutus-tila pysäytetty");
+    showLookToast?.(isMasc ? "😌 Pöhinä-tila pysäytetty" : "😌 Nalkutus-tila pysäytetty");
     return;
   }
   stopReel();
@@ -1798,9 +1819,9 @@ function toggleMumbleMode() {
   highlightMoodPill("");
   mumbleMode.start();
   showLookToast?.(
-    strataOnline
-      ? "😤 Nalkutus-tila päällä (Strata-impro + FI)"
-      : "😤 Nalkutus-tila päällä (loputon FI-mutina)"
+    isMasc
+      ? (strataOnline ? "🕶️ Pöhinä-tila päällä (Strata-impro + FI)" : "🕶️ Pöhinä-tila päällä (loputon FI-rehvastelu)")
+      : (strataOnline ? "😤 Nalkutus-tila päällä (Strata-impro + FI)" : "😤 Nalkutus-tila päällä (loputon FI-mutina)")
   );
 }
 
