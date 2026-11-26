@@ -277,12 +277,90 @@ export class SpeechEngine {
     return tts && this.useNeuralTts && tts.ready ? tts.langCode(this.lang) : null;
   }
 
-  _prefetchNeuralAudio(sentence, lang, signal) {
+  _computeProsody(text, meta = null) {
+    const cues = Array.isArray(meta?.cues) ? meta.cues.map((c) => c.value || c.tag || "") : [];
+    const has = (...names) => names.some((n) => cues.includes(n));
+    const t = (text || "").trim();
+    const isShouting = /[A-ZÄÖÅ]{4,}/.test(t) || t.includes("?!") || (t.match(/!/g) || []).length >= 2;
+    const isExclaim  = t.endsWith("!") || t.includes("! ");
+    const isQuestion = t.endsWith("?") || t.includes("?!") || t.includes("? ");
+    const isTrailing = t.endsWith("...") || t.endsWith("…");
+    const isQuoted   = /^['"“‘]/.test(t);
+
+    let pitchMul = 1.0;
+    let rateMul  = 1.0;
+    let detuneCents = 0;
+
+    if (has("angry", "rage", "meltdown", "scare") || isShouting) {
+      pitchMul *= isShouting ? 1.24 : 1.15;
+      rateMul  *= isShouting ? 1.12 : 1.07;
+      detuneCents += isShouting ? 75 : 40;
+    } else if (has("sad", "empathetic", "doom") || isTrailing) {
+      pitchMul *= 0.89;
+      rateMul  *= 0.88;
+      detuneCents -= 60;
+    } else if (has("surprised", "gasp")) {
+      pitchMul *= 1.22;
+      rateMul  *= 1.08;
+      detuneCents += 85;
+    } else if (has("smirk", "wink", "laugh", "smileBeam", "happy", "manic")) {
+      pitchMul *= isQuoted ? 1.12 : 1.05;
+      rateMul  *= has("laugh", "smileBeam") ? 1.05 : 0.94;
+      detuneCents += isQuoted ? 45 : 15;
+    } else if (has("skeptical", "curious", "thinking")) {
+      pitchMul *= 1.08;
+      rateMul  *= 0.94;
+      detuneCents += 25;
+    }
+
+    if (isQuestion) {
+      pitchMul *= 1.16;
+      detuneCents += 55;
+    } else if (isExclaim && !isShouting) {
+      pitchMul *= 1.11;
+      rateMul  *= 1.05;
+      detuneCents += 35;
+    }
+    if (isQuoted && !isQuestion) {
+      // Mocking quoted speech ("'Kohta'", "'Ne tiskit on liottamassa'") gets a slightly higher sarcastic lift!
+      pitchMul *= 1.10;
+      rateMul  *= 0.96;
+      detuneCents += 35;
+    }
+    if (isTrailing) {
+      pitchMul *= 0.93;
+      rateMul  *= 0.92;
+      detuneCents -= 35;
+    }
+
+    // Subtle organic phrase-to-phrase variation (±5% pitch, ±4% speed) so no two remarks sound identical
+    const jitterP = 0.95 + Math.random() * 0.10;
+    const jitterR = 0.96 + Math.random() * 0.08;
+    return {
+      pitchMul: pitchMul * jitterP,
+      rateMul: rateMul * jitterR,
+      detuneCents: detuneCents + (Math.random() - 0.5) * 35,
+    };
+  }
+
+  _splitExpressiveClauses(text) {
+    // Split long browser-TTS sentences on strong expressive breaks (!, ?, —, ...) so each clause
+    // gets its own dynamic pitch/rate inflection instead of one flat monotone sweep!
+    const parts = (text || "")
+      .split(/(?<=[!?…])\s+|\s+[—–]\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    return parts.length > 1 ? parts : [text];
+  }
+
+  _prefetchNeuralAudio(sentence, lang, signal, meta = null) {
     // In-browser neural synthesis also starts on enqueue, so upcoming sentences render while the current one plays
     return (async () => {
       const voice = this.neuralVoice || (this.gender === "masculine" ? "M1" : "F1");
+      const prosody = this._computeProsody(sentence, meta);
+      const speed = Math.max(0.75, Math.min(1.38, this.rate * prosody.rateMul * (this.gender === "masculine" ? 0.94 : 1.0)));
       try {
-        const { samples, sampleRate, visemes } = await this.neuralTts.synthesize(sentence, { lang, voice, speed: this.rate });
+        const { samples, sampleRate, visemes } = await this.neuralTts.synthesize(sentence, { lang, voice, speed });
         if (signal.aborted) return null;
         const audioBuf = this._ensureAudioCtx().createBuffer(1, samples.length, sampleRate);
         audioBuf.copyToChannel(samples, 0);
@@ -306,17 +384,24 @@ export class SpeechEngine {
     const neuralLang = this._neuralLang();
     if (!neuralLang && !this.useLocalAudioTts && !window.speechSynthesis) return;
 
-    const ac = new AbortController();
-    let audioPromise = null;
-    if (neuralLang) audioPromise = this._prefetchNeuralAudio(cleaned, neuralLang, ac.signal);
-    else if (this.useLocalAudioTts) audioPromise = this._prefetchLocalAudio(cleaned, ac.signal);
-    const item = {
-      text: cleaned,
-      meta,
-      abort: ac,
-      audioPromise,
-    };
-    this.ttsQueue.push(item);
+    // For browser Web Speech fallback, split on strong expressive punctuation so each clause gets
+    // its own dynamic pitch & cadence shift; neural/local audio keeps full sentence prosody intact.
+    const chunks = (!neuralLang && !this.useLocalAudioTts) ? this._splitExpressiveClauses(cleaned) : [cleaned];
+    for (let i = 0; i < chunks.length; i++) {
+      const chunk = chunks[i];
+      const chunkMeta = i === 0 ? meta : (meta ? { ...meta, cues: (meta.cues || []).filter((c) => c.type === "mood") } : null);
+      const ac = new AbortController();
+      let audioPromise = null;
+      if (neuralLang) audioPromise = this._prefetchNeuralAudio(chunk, neuralLang, ac.signal, chunkMeta);
+      else if (this.useLocalAudioTts) audioPromise = this._prefetchLocalAudio(chunk, ac.signal);
+      this.ttsQueue.push({
+        text: chunk,
+        meta: chunkMeta,
+        abort: ac,
+        audioPromise,
+        isNeural: Boolean(neuralLang),
+      });
+    }
     if (!this.isSpeaking) {
       this._pumpSpeechQueue();
     }
@@ -376,10 +461,30 @@ export class SpeechEngine {
 
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
+      // Apply expressive emotional detune + smoky low-baritone warmth on masculine neural audio
+      const prosody = this._computeProsody(sentence, item.meta || null);
+      let detune = Math.max(-160, Math.min(140, prosody.detuneCents));
+      if (item.isNeural && this.gender === "masculine") {
+        detune -= 115; // deeper smoky baritone timbre for masculine neural voice
+      }
+      if (src.detune && Math.abs(detune) > 4) {
+        src.detune.value = detune;
+      }
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.78;
-      src.connect(analyser);
+      if (item.isNeural && this.gender === "masculine") {
+        // Warm close-mic chest bass shelf for sleazy masculine neural voice
+        const bass = ctx.createBiquadFilter();
+        bass.type = "lowshelf";
+        bass.frequency.value = 150;
+        bass.gain.value = 4.0;
+        src.connect(bass);
+        bass.connect(analyser);
+      } else {
+        src.connect(analyser);
+      }
       analyser.connect(ctx.destination);
       this.activeSource = src;
       this.analyser = analyser;
@@ -452,21 +557,25 @@ export class SpeechEngine {
     const chosen = voices.find((v) => v.voiceURI === this.voiceURI) || this.pickBestVoice(this.gender !== "masculine");
     if (chosen) utt.voice = chosen;
 
-    // For masculine preset: give a low, unhurried, sleazy baritone drawl!
-    // Drop pitch deeply when the OS only has a female/single Finnish voice (e.g. macOS Satu),
-    // and also lower native male voices slightly for a smoky, smug bass-baritone delivery.
-    let effPitch = this.pitch;
-    let effRate = this.rate;
+    // Dynamic emotion-, punctuation-, and persona-driven prosody so browser Web Speech
+    // modulates pitch & speed across questions, outbursts, sighs, and sarcastic punchlines!
+    const prosody = this._computeProsody(sentence, meta);
+    let effPitch = this.pitch * prosody.pitchMul;
+    let effRate  = this.rate * prosody.rateMul;
     if (this.gender === "masculine") {
-      effRate = Math.max(0.72, Math.min(1.35, this.rate * 0.90));
+      effRate = Math.max(0.72, Math.min(1.38, effRate * 0.90));
       if (chosen && !this._isKnownMaleVoice(chosen)) {
         const isFiFallback = (this.lang || "").toLowerCase().startsWith("fi") || this._isKnownFemaleVoice(chosen);
         if (isFiFallback) {
-          effPitch = Math.max(0.28, Math.min(0.46, this.pitch * 0.48));
+          // Keep baritone register while preserving noticeable expressive pitch swing (0.28..0.64)
+          effPitch = Math.max(0.28, Math.min(0.64, this.pitch * 0.48 * prosody.pitchMul));
         }
       } else {
-        effPitch = Math.max(0.55, Math.min(0.84, this.pitch * 0.80));
+        effPitch = Math.max(0.48, Math.min(1.02, this.pitch * 0.80 * prosody.pitchMul));
       }
+    } else {
+      effPitch = Math.max(0.72, Math.min(1.52, effPitch));
+      effRate  = Math.max(0.74, Math.min(1.45, effRate));
     }
     utt.pitch = effPitch;
     utt.rate = effRate;

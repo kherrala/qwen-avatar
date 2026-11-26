@@ -17,17 +17,17 @@ cp "$ROOT_DIR"/assets/*.glb "$DIST_DIR/assets/"
 cp "$ROOT_DIR"/assets/*.webp "$DIST_DIR/assets/"
 cp "$ROOT_DIR"/assets/env/*.hdr "$DIST_DIR/assets/env/"
 
-# Keep static CDN bundle lean & within Netlify file-size limits by omitting 380MB ONNX weights
-# unless explicitly opted in via INCLUDE_NEURAL_WEIGHTS=1
-NEURAL_AVAILABLE=false
+# Keep static CDN bundle lean & within Netlify file-size limits by loading Supertonic 3 neural
+# ONNX weights directly in-browser from Hugging Face Hub (CORS-enabled & cached in Cache Storage)!
+NEURAL_BASE_URL="https://huggingface.co/Supertone/supertonic-3/resolve/main"
 if [ "${INCLUDE_NEURAL_WEIGHTS:-0}" = "1" ] && ls "$ROOT_DIR"/assets/supertonic3/onnx/*.onnx >/dev/null 2>&1; then
   cp -R "$ROOT_DIR/assets/supertonic3" "$DIST_DIR/assets/supertonic3"
-  NEURAL_AVAILABLE=true
+  NEURAL_BASE_URL="/assets/supertonic3"
 fi
 
-# Static /api/config response so Netlify boots cleanly with zero 404s or mixed-content LAN probes
+# Static /api/config response so Netlify boots cleanly with zero 404s and loads real neural Finnish voices!
 cat > "$DIST_DIR/api/config" <<EOF
-{"defaultStrataUrl":"","localTtsAvailable":false,"neuralTtsAvailable":${NEURAL_AVAILABLE},"staticMode":true}
+{"defaultStrataUrl":"","localTtsAvailable":false,"neuralTtsAvailable":true,"neuralTtsBaseUrl":"${NEURAL_BASE_URL}","staticMode":true}
 EOF
 
 echo "Built static Netlify bundle in $DIST_DIR:"
