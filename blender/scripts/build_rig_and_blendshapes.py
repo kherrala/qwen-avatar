@@ -1281,56 +1281,140 @@ def _oral_follow_appearance(pts, head_pts, head_deltas, head_outer):
     return out
 
 
-def _keep_skin_off_teeth(head_pts, head_deltas, head_outer, teeth_obj, role, max_weight=1.4, margin=0.0012):
+def _keep_skin_off_teeth(head_pts, head_normals, head_deltas, head_outer, teeth_obj, role, skin_fixes, margin=0.002):
     """
     Stop expressions from pushing the lips and the skin around them through the teeth and gums.
 
     Lip rolls and presses (and the P / B / M / F visemes built from them) slide a lip and the fold next
-    to it straight back, further than the few millimetres of flesh that lie over the gum there. For
-    every expression key, the skin is posed at `max_weight` next to the dental arch (`role`:
-    "teeth_upper" or "teeth_lower") in the same pose; whatever ends up inside it, or closer than
-    `margin`, is moved back out in front of it, and the key's delta is shortened accordingly.
-    Edits `head_deltas` in place.
+    to it straight back, further than the few millimetres of flesh that lie over the gum there. Every
+    such key is posed at several strengths next to the dental arch (`role`: "teeth_upper" or
+    "teeth_lower") in the same pose, also with the jaw part-open and on the masculine face, since that
+    is how the keys get used. Skin that ends up inside the arch, or closer to it than it is at rest
+    (and than `margin`), is moved back out in front of it by shortening the key's delta.
+    Edits `head_deltas` in place and adds what it changed to `skin_fixes` (key -> (N, 3) correction),
+    for the meshes that ride on the skin.
     """
     from mathutils.bvhtree import BVHTree
 
     teeth_pts = _get_base_coords(teeth_obj)
     teeth_deltas = compute_facial_muscle_deltas(teeth_pts, is_head=False, mesh_role=role)
+    teeth_deltas.update(_oral_follow_appearance(teeth_pts, head_pts, head_deltas, head_outer))
     polys = [tuple(poly.vertices) for poly in teeth_obj.data.polygons]
-    z_lo, z_hi = (ana.MOUTH_Z - 0.004, ana.MOUTH_Z + 0.034) if role == "teeth_upper" else (-0.088, ana.MOUTH_Z + 0.004)
-    region = np.flatnonzero((head_outer > 0.5) & (head_pts[:, 1] < -0.050) & (np.abs(head_pts[:, 0]) < 0.036)
+    # Lips and chin in front of the arch; for the lower arch also the skin under the chin, which the
+    # floor of the mouth swings down toward when the jaw opens
+    if role == "teeth_upper":
+        y_max, z_lo, z_hi = -0.050, ana.MOUTH_Z - 0.004, ana.MOUTH_Z + 0.034
+    else:
+        y_max, z_lo, z_hi = -0.028, -0.096, ana.MOUTH_Z + 0.004
+    region = np.flatnonzero((head_outer > 0.5) & (head_pts[:, 1] < y_max) & (np.abs(head_pts[:, 0]) < 0.036)
                             & (head_pts[:, 2] > z_lo) & (head_pts[:, 2] < z_hi))
-    arch_axis_y = -0.045  # skin is pushed straight away from a vertical axis inside the dental arch
+    # Which way is "out": around the lips straight away from a vertical axis inside the dental arch
+    # (lip-edge normals point up or down, not out); under the chin along the skin's own normal
+    arch_axis_y = -0.045
+    radial = np.stack([head_pts[:, 0], head_pts[:, 1] - arch_axis_y, np.zeros(len(head_pts))], axis=1)
+    radial /= np.maximum(np.linalg.norm(radial, axis=1, keepdims=True), 1e-9)
+    under = np.maximum(ana.smoothstep(-0.066, -0.078, head_pts[:, 2]), ana.smoothstep(-0.056, -0.046, head_pts[:, 1]))[:, None]
+    out_dir = radial * (1.0 - under) + head_normals * under
+    out_dir /= np.maximum(np.linalg.norm(out_dir, axis=1, keepdims=True), 1e-9)
+    no_move = np.zeros_like(teeth_pts)
 
-    def push_out(bvh, p):
-        """Distance to move point p outward so it clears the arch by `margin` (0 if it already does)."""
-        out = Vector((p.x, p.y - arch_axis_y, 0.0)).normalized()
+    def clearance_debt(bvh, p, vi):
+        """How far skin vertex vi, now at p, would have to move outward to clear the arch by `margin`."""
+        out = Vector(out_dir[vi])
         hit = bvh.ray_cast(p, out, 0.03)
         if hit[0] is not None:
-            return out, hit[3] + margin                     # inside: out through the surface in front of it
+            return hit[3] + margin                          # inside: out through the surface in front of it
         near = bvh.find_nearest(p, margin)
-        return out, (margin - near[3] if near[0] is not None else 0.0)
+        return margin - near[3] if near[0] is not None else 0.0
 
-    # Skin that touches the arch already at rest is not this function's business
-    rest_bvh = BVHTree.FromPolygons([tuple(q) for q in teeth_pts], polys)
-    region = np.array([vi for vi in region if push_out(rest_bvh, Vector(head_pts[vi]))[1] <= 1e-5], dtype=np.int64)
+    # (what the key is combined with, extra skin offset, extra teeth offset)
+    situations = [("alone", np.zeros_like(head_pts), no_move)]
+    if "jawOpen" in teeth_deltas:
+        situations.append(("jaw part-open", 0.4 * head_deltas["jawOpen"], 0.4 * teeth_deltas["jawOpen"]))
+    if "morph_masculine" in head_deltas:
+        situations.append(("masculine face", head_deltas["morph_masculine"], teeth_deltas.get("morph_masculine", no_move)))
 
     fixed = {}
     for name, delta in head_deltas.items():
         if name.startswith("morph_") or float(np.max(np.abs(delta[region]))) < 3e-4:
             continue
-        posed = teeth_pts + max_weight * teeth_deltas[name] if name in teeth_deltas else teeth_pts
-        bvh = rest_bvh if posed is teeth_pts else BVHTree.FromPolygons([tuple(q) for q in posed], polys)
-        moved = 0
-        for vi in region:
-            out, push = push_out(bvh, Vector(head_pts[vi] + max_weight * delta[vi]))
-            if push > 1e-5:
-                delta[vi] += np.array(out * push) / max_weight
-                moved += 1
+        # The lip-sync overdrives lip closure (web/lipsync_align.js), everything else stays within 0..1
+        strengths = (0.7, 1.0, 1.4) if name == "viseme_PP" else (0.6, 1.0)
+        own = teeth_deltas.get(name, no_move)
+        before = delta.copy()
+        moved = set()
+        for combined_with, skin_extra, teeth_extra in situations:
+            if combined_with == "jaw part-open" and name.startswith("jaw"):
+                continue
+            start_bvh = BVHTree.FromPolygons([tuple(q) for q in teeth_pts + teeth_extra], polys)
+            start_debt = {vi: clearance_debt(start_bvh, Vector(head_pts[vi] + skin_extra[vi]), vi) for vi in region}
+            for w in strengths:
+                bvh = BVHTree.FromPolygons([tuple(q) for q in teeth_pts + teeth_extra + w * own], polys)
+                for vi in region:
+                    debt = clearance_debt(bvh, Vector(head_pts[vi] + skin_extra[vi] + w * delta[vi]), vi)
+                    if debt - start_debt[vi] > 1e-5:
+                        delta[vi] += out_dir[vi] * ((debt - start_debt[vi]) / w)
+                        moved.add(vi)
         if moved:
-            fixed[name] = moved
+            fixed[name] = len(moved)
+            skin_fixes[name] = skin_fixes.get(name, 0.0) + (delta - before)
     if fixed:
         print(f"  Avatar_Head: kept skin off {teeth_obj.name} in", ", ".join(f"{k} ({n})" for k, n in fixed.items()))
+
+
+def _stop_lips_crossing(head_pts, head_deltas, squash=0.55, overlap=0.0004):
+    """
+    Lip presses and rolls close a mouth that is already closed: each lip travels several millimetres
+    toward the other as a block, so the two surfaces pass through each other and the one behind shows
+    through the one in front in patches. Here a lip is squashed against the line where the two meet
+    instead: no point of it may travel more than `squash` of its distance to that line (or `overlap`,
+    right at the line), so the lip gets thinner but keeps its order top to bottom and never crosses its
+    partner. The mouth lining just inside each lip obeys the same limit. Edits `head_deltas` in place.
+    """
+    ax = np.abs(head_pts[:, 0])
+    z = head_pts[:, 2]
+    _, z_meet, _ = ana.mouth_lip_bounds(np.minimum(ax, ana.MOUTH_HALF_W))
+    lips = (ax < ana.MOUTH_HALF_W + 0.002) & (head_pts[:, 1] < -0.060) & (np.abs(z - z_meet) < 0.014)
+    lower, upper = lips & (z < z_meet), lips & (z >= z_meet)
+    room = np.maximum(squash * np.abs(z_meet - z), overlap)
+    # (key, strongest weight it is driven at: the lip-sync overdrives lip closure, see web/lipsync_align.js)
+    for name, max_weight in (("mouthRollUpper", 1.0), ("mouthRollLower", 1.0), ("mouthPressLeft", 1.0),
+                             ("mouthPressRight", 1.0), ("viseme_PP", 1.4)):
+        delta = head_deltas.get(name)
+        if delta is None:
+            continue
+        delta[lower, 2] = np.minimum(delta[lower, 2], room[lower] / max_weight)
+        delta[upper, 2] = np.maximum(delta[upper, 2], -room[upper] / max_weight)
+
+
+def _follow_skin_fixes(pts, deltas, head_pts, skin_fixes):
+    """
+    Beard meshes take their deltas from the same formulas as the skin under them; where
+    _keep_skin_off_teeth changed the skin afterwards they have to move with it, or the skin closes
+    over them. Each vertex takes the correction of the nearest skin vertices. Edits `deltas` in place.
+    """
+    from mathutils.kdtree import KDTree
+
+    touched = np.flatnonzero(np.any([np.any(np.abs(fix) > 1e-7, axis=1) for fix in skin_fixes.values()], axis=0))
+    if not len(touched):
+        return
+    # Skin around the corrected patch too, so the correction fades out the way it does on the skin
+    lo, hi = head_pts[touched].min(axis=0) - 0.012, head_pts[touched].max(axis=0) + 0.012
+    nearby = np.flatnonzero(np.all((head_pts > lo) & (head_pts < hi), axis=1))
+    tree = KDTree(len(nearby))
+    for k, vi in enumerate(nearby):
+        tree.insert(Vector(head_pts[vi]), k)
+    tree.balance()
+    for vi, p in enumerate(pts):
+        found = tree.find_n(Vector(p), 3)
+        if not found or found[0][2] > 0.008:
+            continue
+        weights = np.array([1.0 / (dist + 1e-4) for _, _, dist in found])
+        weights /= weights.sum()
+        idx = nearby[[k for _, k, _ in found]]
+        for name, fix in skin_fixes.items():
+            if name in deltas:
+                deltas[name][vi] += weights @ fix[idx]
 
 
 def build_all_blendshapes():
@@ -1356,6 +1440,7 @@ def build_all_blendshapes():
     ]
 
     head_fit = None  # (base points, morph deltas, outer-skin mask) of Avatar_Head, for the oral meshes
+    skin_fixes = {}  # what _keep_skin_off_teeth changed on Avatar_Head, for the beard meshes
     for obj_name, is_head_like, role in sync_targets:
         obj = bpy.data.objects.get(obj_name)
         if not obj or obj.type != 'MESH':
@@ -1630,11 +1715,17 @@ def build_all_blendshapes():
             deltas = compute_facial_muscle_deltas(base_pts, is_head=is_head_like, mesh_role=role, outer_safe_mask=outer_safe)
 
         if obj_name == "Avatar_Head":
+            _stop_lips_crossing(base_pts, deltas)
+            head_normals = np.empty(len(base_pts) * 3, dtype=np.float64)
+            obj.data.vertices.foreach_get("normal", head_normals)
+            head_normals = head_normals.reshape(-1, 3)
             for teeth_name, teeth_role in (("Avatar_Teeth_Upper", "teeth_upper"), ("Avatar_Teeth_Lower", "teeth_lower")):
                 teeth_obj = bpy.data.objects.get(teeth_name)
                 if teeth_obj is not None:
-                    _keep_skin_off_teeth(base_pts, deltas, outer_safe, teeth_obj, teeth_role)
+                    _keep_skin_off_teeth(base_pts, head_normals, deltas, outer_safe, teeth_obj, teeth_role, skin_fixes)
             head_fit = (base_pts, deltas, outer_safe)
+        elif obj_name.startswith("FacialHair_Beard_") and head_fit is not None and skin_fixes:
+            _follow_skin_fixes(base_pts, deltas, head_fit[0], skin_fixes)
         elif role in ("teeth_upper", "teeth_lower", "tongue") and head_fit is not None:
             # Replaces the hand-set arch scaling: teeth and tongue follow the jaw the face actually has
             deltas.update(_oral_follow_appearance(base_pts, *head_fit))

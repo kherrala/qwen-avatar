@@ -5329,6 +5329,12 @@ export class AvatarController {
       targets.jawOpen = Math.max(targets.jawOpen || 0, extraJaw);
       activeJaw = Math.max(activeJaw, targets.jawOpen);
     }
+    // ...and the jaw comes up with the lips: the closure shape only presses lips that already touch,
+    // it cannot reach across an open mouth
+    if (lipClosure > 0 && targets.jawOpen) {
+      targets.jawOpen *= 1 - lipClosure;
+      activeJaw *= 1 - lipClosure;
+    }
     if (this.speakingEnergy > 0.02) {
       // Smooth organic expressive brow phrasing during speech
       const browBounce = 0.13 * (0.5 + 0.5 * Math.sin(t * 2.4)) * this.speakingEnergy;

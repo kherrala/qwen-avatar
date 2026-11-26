@@ -74,18 +74,23 @@ function addFurCoordinates(geometry) {
   geometry.setAttribute("aFurUv", new THREE.BufferAttribute(fur, 2));
 }
 
-// Skin pulled far beyond its rest size (mouth corners with the jaw open) spreads its hairs thin:
-// surface area under this pixel now, against the same patch in the rest pose.
+// Skin at the mouth corners is pulled to several times its rest size when the jaw opens, and what it
+// then shows is the inside of the cheek: hairs there thin out with the stretch (surface area under
+// this pixel now, against the same patch in the rest pose). Only around the corners (rest-pose
+// position, +Y up, +Z front), so face-shape sliders that resize the jaw leave the beard alone.
 const FUR_STRETCH_FADE = `
-  float furStretch = length(cross(dFdx(vViewPosition), dFdy(vViewPosition)))
-                   / max(length(cross(dFdx(vFurRest), dFdy(vFurRest))), 1e-12);
-  diffuseColor.a *= 1.0 - smoothstep(1.6, 2.6, furStretch);`;
+  float furCorner = smoothstep(0.017, 0.009, length(vec2(abs(vFurRest.x) - 0.024, vFurRest.y + 0.0365))) * step(0.04, vFurRest.z);
+  if (furCorner > 0.0) {
+    float furStretch = length(cross(dFdx(vViewPosition), dFdy(vViewPosition)))
+                     / max(length(cross(dFdx(vFurRest), dFdy(vFurRest))), 1e-12);
+    diffuseColor.a *= 1.0 - furCorner * smoothstep(2.0, 3.2, furStretch);
+  }`;
 
 /** The painted base layer thins out on stretched skin the same way the shells above it do. */
 function fadeStretchedBase(material) {
   if (material.userData.furStretchFade) return;
   material.userData.furStretchFade = true;
-  material.customProgramCacheKey = () => "avatar_beard_base_v2";
+  material.customProgramCacheKey = () => "avatar_beard_base_v3";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vFurRest;")
@@ -112,7 +117,7 @@ function shellMaterial(base, spec, t) {
     uFurDensity: { value: new THREE.Vector3(spec.density[0], spec.density[1], spec.fill) },
   };
   mat.userData = {};
-  mat.customProgramCacheKey = () => "avatar_beard_shell_v8";
+  mat.customProgramCacheKey = () => "avatar_beard_shell_v9";
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
