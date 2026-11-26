@@ -164,11 +164,13 @@ class AvatarProxyHandler(BaseHTTPRequestHandler):
 
         st = os.stat(full_path)
         etag = f'W/"{st.st_mtime_ns}-{st.st_size}"'
+        has_ver = bool(parsed.query)
+        cache_ctrl = "public, max-age=86400" if has_ver else "public, max-age=0, must-revalidate"
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304)
             self._send_cors_headers()
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", "public, max-age=0, must-revalidate")
+            self.send_header("Cache-Control", cache_ctrl)
             self.end_headers()
             return
 
@@ -198,7 +200,7 @@ class AvatarProxyHandler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(gz_bytes)))
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", "public, max-age=0, must-revalidate")
+            self.send_header("Cache-Control", cache_ctrl)
             self.end_headers()
             self.wfile.write(gz_bytes)
             return
@@ -208,7 +210,7 @@ class AvatarProxyHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(st.st_size))
         self.send_header("ETag", etag)
-        self.send_header("Cache-Control", "public, max-age=0, must-revalidate")
+        self.send_header("Cache-Control", cache_ctrl)
         self.end_headers()
 
         with open(full_path, "rb") as f:

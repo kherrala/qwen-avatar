@@ -43,8 +43,8 @@ LOWER_LIP_Z  = -0.0446
 # Jaw & TMJ pivot — classical rounded chin & graceful oval mandibular curve
 TMJ_Y        = -0.0080
 TMJ_Z        = 0.0070
-CHIN_Z       = -0.0815
-NECK_TOP_Z   = -0.0850
+CHIN_Z       = -0.0772
+NECK_TOP_Z   = -0.0825
 NECK_BASE_Z  = -0.1460
 BUST_BOT_Z   = -0.2150
 
@@ -135,12 +135,12 @@ def evaluate_head_surface(theta, v_param):
     jaw_blend = smoothstep(2.45, 0.25, abs_th)
     rx_head = np.maximum(rx_head * (1.0 - (1.0 - oval_scale) * jaw_blend), 0.001)
 
-    # Front depth (-Y): strong upright forehead -> balanced midface -> Ricketts E-line chin (ZERO receding flat chin!)
+    # Front depth (-Y): strong upright forehead -> balanced midface -> delicate graceful feminine chin
     ry_front_head = (
         0.0862 * crown_scale
         - 0.0014 * smoothstep(0.062, 0.108, Z)
-        - 0.0020 * smoothstep(-0.024, -0.064, Z)
-        - 0.0064 * smoothstep(-0.074, -0.084, Z)
+        - 0.0026 * smoothstep(-0.024, -0.062, Z)
+        - 0.0068 * smoothstep(-0.070, -0.080, Z)
     )
     # Natural anatomical occiput (rounded back of skull curving cleanly inward into the nape!)
     occiput_curve = 0.0050 * gauss(Z, 0.040, 0.028)
@@ -165,9 +165,9 @@ def evaluate_head_surface(theta, v_param):
     ry_bust_b = ry_neck_b + 0.030 * (bust_t ** 0.88)
     y_bust_center = y_neck_center - 0.003 * bust_t
 
-    # Graceful rounded oval mandibular border from chin tip (-0.0830) -> mid-jaw (-0.0736) -> gonion (-0.0540) -> nape (-0.0420)!
+    # Graceful rounded oval mandibular border from delicate chin (-0.0780) -> mid-jaw -> gonion (-0.0535) -> nape (-0.0420)!
     u_jaw = np.clip(abs_th / 1.58, 0.0, 1.0)
-    jaw_front_z = -0.0830 + 0.0290 * (u_jaw ** 1.65)
+    jaw_front_z = -0.0780 + 0.0245 * (u_jaw ** 1.65)
     nape_blend = smoothstep(1.52, 2.38, abs_th)
     jawline_z = jaw_front_z * (1.0 - nape_blend) + (-0.0420) * nape_blend
     # Smooth organic chin-to-submental & jaw-to-neck roll (zero hard silhouette corner!)
@@ -311,17 +311,17 @@ def evaluate_head_surface(theta, v_param):
     dY += 0.0026 * lip_seam * is_front
     dY += 0.0022 * corner_tuck * is_front
 
-    # --- 3G. Graceful Mentolabial Curve & Classical Ricketts E-Line Rounded Chin ---
+    # --- 3G. Graceful Mentolabial Curve & Delicate Naturally Proportioned Feminine Chin ---
     # Natural soft mentolabial sulcus right below lower lip
-    mentolabial = gauss2(abs_x, Z, 0.0, -0.0555, 0.016, 0.0055)
-    dY += 0.0034 * mentolabial * is_front
+    mentolabial = gauss2(abs_x, Z, 0.0, -0.0545, 0.0155, 0.0052)
+    dY += 0.0030 * mentolabial * is_front
 
-    # Full, naturally projected rounded mental protuberance (aligns harmoniously with lower lip in profile!)
-    chin_pad = gauss2(abs_x, Z, 0.0, -0.0715, 0.0175, 0.0102)
-    dY -= 0.0074 * chin_pad * is_front
-    # Subtle soft submental roll ONLY at very bottom edge (-0.0825) so chin is convex & rounded, NEVER flat-chopped!
-    chin_under_tuck = gauss2(abs_x, Z, 0.0, -0.0828, 0.022, 0.0055) * is_front
-    dY += 0.0014 * chin_under_tuck
+    # Restrained, softly rounded mental protuberance (~3-4mm behind lower lip -> graceful feminine profile!)
+    chin_pad = gauss2(abs_x, Z, 0.0, -0.0685, 0.0160, 0.0092)
+    dY -= 0.0040 * chin_pad * is_front
+    # Subtle soft submental roll cleanly underneath the shortened chin bottom (-0.0782)
+    chin_under_tuck = gauss2(abs_x, Z, 0.0, -0.0782, 0.021, 0.0052) * is_front
+    dY += 0.0018 * chin_under_tuck
 
     # Ultra-soft natural feminine mandibular contour (zero sticking-out corner!)
     gonion = gauss2(abs_x, Z, 0.046, -0.052, 0.016, 0.016) * smoothstep(0.85, 1.38, abs_th) * smoothstep(2.00, 1.45, abs_th)

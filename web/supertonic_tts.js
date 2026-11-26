@@ -7,7 +7,9 @@ import { SUPERTONIC_LANGS, SUPERTONIC_VOICES } from "./supertonic_core.js";
 export { SUPERTONIC_VOICES };
 
 export class SupertonicTTS {
-  constructor({ baseUrl = "/assets/supertonic3", backend = "auto", onStatus } = {}) {
+  constructor({ baseUrl = "/assets/supertonic3", backend = "auto", onStatus, onBusy } = {}) {
+    this.onBusy = onBusy || (() => {}); // (busy: boolean) fired when synthesis starts / fully drains
+    this.busy = false;
     this.baseUrl = new URL(baseUrl, window.location.href).href.replace(/\/$/, "");
     this.preferredBackend = backend; // "auto" (WebGPU only) | "webgpu" | "wasm" (slower than real time)
     this.onStatus = onStatus || (() => {});
@@ -50,6 +52,14 @@ export class SupertonicTTS {
     this.onStatus("error", message);
     for (const { reject } of this.pending.values()) reject(new Error(message));
     this.pending.clear();
+    this._syncBusy();
+  }
+
+  _syncBusy() {
+    const busy = this.pending.size > 0;
+    if (busy === this.busy) return;
+    this.busy = busy;
+    this.onBusy(busy);
   }
 
   _onMessage(data) {
@@ -65,6 +75,7 @@ export class SupertonicTTS {
       const job = this.pending.get(data.id);
       if (!job) return;
       this.pending.delete(data.id);
+      this._syncBusy();
       if (data.type === "audio") job.resolve(data);
       else job.reject(new Error(data.message));
     }
@@ -76,6 +87,7 @@ export class SupertonicTTS {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
+      this._syncBusy();
       this.worker.postMessage({ type: "synthesize", id, text, lang, voice, speed, steps: this.steps });
     });
   }
@@ -86,5 +98,6 @@ export class SupertonicTTS {
     this.worker.postMessage({ type: "cancel", upTo: this.nextId - 1 });
     for (const { reject } of this.pending.values()) reject(new Error("cancelled"));
     this.pending.clear();
+    this._syncBusy();
   }
 }

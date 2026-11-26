@@ -154,6 +154,12 @@
               <button class="chip" data-lighting="noir">🌙 Noir</button>
               <button class="chip" data-lighting="daylight">☁️ Soft Window</button>
             </div>
+            <span class="sub-label" style="margin-top:10px">Render Quality</span>
+            <div class="chip-grid" id="quality-chips">
+              <button class="chip active" data-quality="ultra">✨ Ultra</button>
+              <button class="chip" data-quality="balanced">⚖️ Balanced</button>
+              <button class="chip" data-quality="performance">⚡ Fast</button>
+            </div>
           </section>
 
           <section class="card-section">
@@ -535,6 +541,10 @@
               <input id="chk-use-proxy" type="checkbox" checked />
               <span>Use local proxy (<code>/api/strata</code>, avoids CORS)</span>
             </label>
+            <label class="field inline-check">
+              <input id="chk-llm-cues" type="checkbox" checked />
+              <span>Live LLM expression &amp; gesture tags (<code>[smile]</code>, <code>[nod]</code>, <code>[wink]</code>...)</span>
+            </label>
             <label class="field">
               <span>System Prompt</span>
               <textarea id="input-system-prompt" rows="3">Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja, joka toimii paikallisesti Stratalla. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).</textarea>
@@ -615,6 +625,7 @@
           <div class="rail-title">Smiles &amp; Expressions</div>
           <div class="pill-grid">
             <button class="pill" data-demo="neutral">😌 Neutral</button>
+            <button class="pill" data-demo="focus">🎯 Focus</button>
             <button class="pill" data-demo="smileSoft">🙂 Soft Smile</button>
             <button class="pill" data-demo="happy">😊 Warm Smile</button>
             <button class="pill" data-demo="smileBeam">😁 Big Grin</button>
@@ -656,6 +667,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=vision23"></script>
+  <script type="module" src="./app.js?v=cues27"></script>
 </body>
 </html>

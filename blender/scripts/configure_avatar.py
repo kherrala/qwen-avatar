@@ -201,6 +201,8 @@ def export_glb(filepath=None, include_all_hair=True):
             export_tangents=False,
             export_materials='EXPORT',
             export_image_format='WEBP',
+            # Default quality (75) leaves the 2K skin normal map at ~32 dB PSNR: visible blocking in specular
+            export_image_quality=92,
             export_skins=True,
             export_morph=True,
             export_morph_normal=False,
@@ -213,6 +215,7 @@ def export_glb(filepath=None, include_all_hair=True):
             bpy.ops.export_scene.gltf(**export_kwargs)
         except TypeError:
             export_kwargs.pop("export_image_format", None)
+            export_kwargs.pop("export_image_quality", None)
             bpy.ops.export_scene.gltf(**export_kwargs)
     finally:
         for m, sv, sr in subsurf_states:

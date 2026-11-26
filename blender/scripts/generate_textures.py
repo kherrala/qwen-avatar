@@ -1468,29 +1468,27 @@ def build_and_assign_materials(
     tex_e.image = img_eye_col
     tex_e.location = (-280, 120)
     nt.links.new(tex_e.outputs["Color"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = 0.42
+    bsdf.inputs["Roughness"].default_value = 0.54
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.16
+        bsdf.inputs["Specular IOR Level"].default_value = 0.10
     if "Subsurface Weight" in bsdf.inputs:
         bsdf.inputs["Subsurface Weight"].default_value = 0.14
         bsdf.inputs["Subsurface Scale"].default_value = 0.005
     if "Coat Weight" in bsdf.inputs:
         bsdf.inputs["Coat Weight"].default_value = 0.0
 
-    # --- 3. Outer Crystal-Clear Optical Convex Cornea Dome (Zero Milkiness!) ---
-    # Uses pure dark-diffuse alpha-0 glass with crisp IOR 1.376 specular coat so pupils stay jet black
-    # while pinpoint studio catchlights gleam cleanly on the raised convex corneal curvature!
+    # --- 3. Outer Natural Optical Convex Cornea Dome (Zero Mirror Gloss / Zero Clearcoat Varnish!) ---
     mat_cornea, nt, bsdf = get_or_clear_mat("Avatar_Cornea_Mat")
     bsdf.inputs["Base Color"].default_value = (0.0, 0.0, 0.0, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.018
+    bsdf.inputs["Roughness"].default_value = 0.16
     bsdf.inputs["Alpha"].default_value = 0.01
     if "IOR" in bsdf.inputs:
         bsdf.inputs["IOR"].default_value = 1.376
     if "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = 1.0
-        bsdf.inputs["Coat Roughness"].default_value = 0.014
+        bsdf.inputs["Coat Weight"].default_value = 0.0
+        bsdf.inputs["Coat Roughness"].default_value = 1.0
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.55
+        bsdf.inputs["Specular IOR Level"].default_value = 0.18
     if hasattr(mat_cornea, "blend_method"):
         try:
             mat_cornea.blend_method = 'BLEND'
@@ -1693,10 +1691,10 @@ def build_and_assign_materials(
 
     mat_tear, nt, bsdf = get_or_clear_mat("Avatar_TearLine_Mat")
     bsdf.inputs["Base Color"].default_value = (0.88, 0.76, 0.74, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.04
-    bsdf.inputs["Alpha"].default_value = 0.12
+    bsdf.inputs["Roughness"].default_value = 0.20
+    bsdf.inputs["Alpha"].default_value = 0.07
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.85
+        bsdf.inputs["Specular IOR Level"].default_value = 0.35
     if hasattr(mat_tear, "blend_method"):
         try:
             mat_tear.blend_method = 'BLEND'

@@ -6,10 +6,11 @@
  *               { type: "synthesize", id, text, lang, voice, speed, steps }
  *               { type: "cancel", upTo }            // drop every job with id <= upTo
  * Messages out: { type: "status", detail } | { type: "ready", backend, sampleRate } | { type: "error", message }
- *               { type: "audio", id, samples, sampleRate, synthMs } | { type: "failed", id, message }
+ *               { type: "audio", id, samples, sampleRate, visemes, synthMs } | { type: "failed", id, message }
  */
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.bundle.min.mjs";
 import { Supertonic } from "./supertonic_core.js";
+import { alignVisemes } from "./lipsync_align.js";
 
 const CACHE_NAME = "supertonic3-v1";
 const MODELS = [
@@ -105,8 +106,13 @@ async function synthesize({ id, text, lang, voice, speed, steps }) {
       shouldAbort: () => id <= cancelledUpTo,
     });
     if (samples === null) return;
+    // Time each sound against the finished audio so the mouth can follow it exactly
+    let visemes = null;
+    try {
+      visemes = alignVisemes(samples, tts.sampleRate, text, lang);
+    } catch (_) {}
     postMessage(
-      { type: "audio", id, samples, sampleRate: tts.sampleRate, synthMs: performance.now() - t0 },
+      { type: "audio", id, samples, sampleRate: tts.sampleRate, visemes, synthMs: performance.now() - t0 },
       [samples.buffer],
     );
   } catch (err) {

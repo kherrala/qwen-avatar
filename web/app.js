@@ -1,7 +1,7 @@
-import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo17";
-import { SpeechEngine } from "./speech_engine.js?v=neural1";
+import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo22";
+import { SpeechEngine } from "./speech_engine.js?v=cues1";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural1";
-import { StrataClient } from "./strata_client.js?v=sync2";
+import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues1";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
 
 const appEl = document.getElementById("app");
@@ -32,6 +32,7 @@ const btnConnectStrata = document.getElementById("btn-connect-strata");
 const selectModel = document.getElementById("select-model");
 const selectReasoning = document.getElementById("select-reasoning");
 const chkUseProxy = document.getElementById("chk-use-proxy");
+const chkLlmCues = document.getElementById("chk-llm-cues");
 const inputSystemPrompt = document.getElementById("input-system-prompt");
 
 const selectVoice = document.getElementById("select-voice");
@@ -96,29 +97,55 @@ function appendMessage(role, text) {
 // ---------------------------------------------------------------------------
 // Speech Engine (Browser Speech Recognition + TTS + Lip-Sync)
 // ---------------------------------------------------------------------------
+let userSpeakingQuietTimer = null;
 const speech = new SpeechEngine({
   onInterim: (text) => {
     if (text) {
       interimBar.classList.remove("hidden");
       interimText.textContent = text;
+      // Trigger attentive Focus expression & organic comprehension nods while user speaks!
+      avatar.setUserSpeaking(true, text);
+      if (appEl.dataset.state === "listening") {
+        statusLabel.textContent = "Focused · Listening to you...";
+      }
+      clearTimeout(userSpeakingQuietTimer);
+      userSpeakingQuietTimer = setTimeout(() => {
+        avatar.setUserSpeaking(false);
+        if (appEl.dataset.state === "listening") {
+          statusLabel.textContent = "Listening · Speak naturally";
+        }
+      }, 1500);
     } else {
       interimBar.classList.add("hidden");
+      clearTimeout(userSpeakingQuietTimer);
+      avatar.setUserSpeaking(false);
     }
   },
   onFinal: (text) => {
+    clearTimeout(userSpeakingQuietTimer);
+    avatar.setUserSpeaking(false);
     sendUserMessage(text);
   },
   onListenChange: (listening) => {
     btnMic.classList.toggle("active", listening);
+    if (!listening) {
+      clearTimeout(userSpeakingQuietTimer);
+      avatar.setUserSpeaking(false);
+    }
     if (listening && appEl.dataset.state !== "speaking" && appEl.dataset.state !== "thinking") {
       setAppState("listening", "Listening · Speak naturally");
     } else if (!listening && appEl.dataset.state === "listening") {
       setAppState("idle", "Idle · Ready to chat");
     }
   },
-  onSpeakStart: (sentence, rate) => {
+  onSpeakStart: (sentence, rate, meta) => {
     setAppState("speaking", "Speaking...");
-    avatar.inferMoodFromText(sentence);
+    // Prefer explicit LLM-emitted [expression]/[gesture] cues; fall back cleanly to text heuristic!
+    if (meta && Array.isArray(meta.cues) && meta.cues.length > 0) {
+      avatar.applyExpressionCues(meta.cues, { duringSpeech: true });
+    } else {
+      avatar.inferMoodFromText(sentence);
+    }
     avatar.isSpeaking = true;
     // Reveal the spoken chunk in the chat bubble right as the avatar begins saying it aloud!
     if (activeReplySync && activeReplySync.bubble) {
@@ -194,7 +221,7 @@ async function loadPreset(preset) {
   btnPresetFem.classList.toggle("active", preset === "feminine");
   btnPresetMasc.classList.toggle("active", preset === "masculine");
 
-  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=9" : "/assets/avatar_default.glb?v=9";
+  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=13" : "/assets/avatar_default.glb?v=13";
   // Set clean default hair, color, beard & makeup for the chosen preset (all live-switchable afterwards!)
   const defHair   = preset === "masculine" ? "short" : "long";
   const defColor  = preset === "masculine" ? "dark_brown" : "chestnut";
@@ -302,8 +329,12 @@ async function sendUserMessage(text) {
   };
   activeReplySync = replySync;
 
+  const baseSys = inputSystemPrompt.value.trim();
+  const sysContent = (!chkLlmCues || chkLlmCues.checked)
+    ? `${baseSys}\n\n${LLM_EXPRESSION_PROMPT_GUIDE}`
+    : baseSys;
   const messages = [
-    { role: "system", content: inputSystemPrompt.value.trim() },
+    { role: "system", content: sysContent },
     ...conversation,
   ];
 
@@ -318,14 +349,23 @@ async function sendUserMessage(text) {
       onToken: (partial) => {
         // Keep chat synced with spoken voice: don't dump text 3s ahead of TTS audio!
         // If TTS is unavailable, stream directly as fallback.
-        const ttsAvailable = speech.useLocalAudioTts || Boolean(window.speechSynthesis);
+        const ttsAvailable = speech.useLocalAudioTts || Boolean(speech._neuralLang?.()) || Boolean(window.speechSynthesis);
         if (!ttsAvailable) {
           assistantBubble.textContent = partial || "...";
           chatMessages.scrollTop = chatMessages.scrollHeight;
         }
       },
-      onSentence: (sentence) => {
-        speech.enqueueSpeech(sentence);
+      onSentence: (sentence, cues = []) => {
+        const ttsAvailable = speech.useLocalAudioTts || Boolean(speech._neuralLang?.()) || Boolean(window.speechSynthesis);
+        if (sentence) {
+          speech.enqueueSpeech(sentence, { cues });
+          if (!ttsAvailable && cues.length) {
+            avatar.applyExpressionCues(cues, { duringSpeech: false });
+          }
+        } else if (cues.length) {
+          // Pure gesture/expression-only cue chunk (e.g. "[nod]")
+          avatar.applyExpressionCues(cues, { duringSpeech: speech.isSpeaking });
+        }
       },
       onDone: (finalText) => {
         replySync.done = true;
@@ -504,7 +544,11 @@ speech.neuralTts = new SupertonicTTS({
     valNeuralStatus.textContent = state === "ready" ? `Ready · ${detail}` : state === "error" ? "Unavailable" : detail;
     valNeuralStatus.title = state === "error" ? detail : "";
   },
+  // Synthesis shares the GPU with the renderer: let the avatar make room for it
+  onBusy: (busy) => avatar.setSynthesisBusy(busy),
 });
+speech.onAudioWait = (waiting) => avatar.setSynthesisWaiting(waiting);
+speech.onSpeakTimeline = (timeline, audioDelay) => avatar.speakVisemeTimeline(timeline, audioDelay);
 function applyNeuralTts() {
   speech.useNeuralTts = Boolean(chkNeuralTts && chkNeuralTts.checked);
   if (speech.useNeuralTts) speech.neuralTts.load();
@@ -1074,6 +1118,16 @@ document.querySelectorAll("[data-lighting]").forEach((btn) => {
     avatar.setLightingPreset(key);
     syncActiveGroup("[data-lighting]", "lighting", key);
     showLookToast(`💡 Lighting: ${btn.textContent.trim()}`);
+  });
+});
+
+syncActiveGroup("[data-quality]", "quality", avatar.renderQuality);
+document.querySelectorAll("[data-quality]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.quality;
+    avatar.setRenderQuality(key);
+    syncActiveGroup("[data-quality]", "quality", key);
+    showLookToast(`🖥️ Quality: ${btn.textContent.trim()}`);
   });
 });
 

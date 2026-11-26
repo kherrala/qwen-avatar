@@ -11,10 +11,14 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import {
+  loadStudioEnvironment, STUDIO_ENV_ROTATION_Y, StudioScenePass, installSoftboxShadows, softboxShadowRadius,
+} from "./studio_environment.js";
+import { ResolutionGovernor } from "./render_governor.js";
+import { FaceSecondaryMotion } from "./secondary_motion.js";
 
 const VISEME_NAMES = [
   "viseme_sil", "viseme_PP", "viseme_FF", "viseme_TH", "viseme_DD",
@@ -239,8 +243,15 @@ function wordToVisemes(word) {
 export class AvatarController {
   constructor(canvas) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const isMobileLike = typeof navigator !== "undefined" && (
+      /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || "") || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)
+    );
+    this.renderQuality = isMobileLike ? "balanced" : "ultra";
+    const initMaxDpr = this.renderQuality === "ultra" ? 2 : 1.5;
+
+    // EffectComposer owns MSAA via HalfFloatType WebGLRenderTarget -> skip unused default-backbuffer MSAA!
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initMaxDpr));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Cinema-grade AgX Tone Mapping (rich lifelike desaturated skin highlights, zero orange plastic clipping!)
     this.renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
@@ -248,6 +259,43 @@ export class AvatarController {
     // Enable crisp soft studio shadows (hair-on-forehead, chin-on-neck, nose depth!)
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Contact-hardening softbox penumbra (stock PCF soft shadows ignore shadow.radius and stay razor sharp)
+    installSoftboxShadows();
+    // Scales render resolution down when the GPU saturates (holds 60 FPS, keeps WebGPU speech synthesis fed)
+    this.resGovernor = new ResolutionGovernor();
+    this._synthBusy = false;
+    this._synthWaiting = false;
+    this._synthWaitingSince = 0;
+    this._skipFrame = false;
+    this._exactSpeech = false; // audio-aligned visemes are playing this frame
+    this.secondaryMotion = new FaceSecondaryMotion();
+    this.activeEyeYaw = 0;
+    this.activeEyePitch = 0;
+
+    // Reusable zero-GC scratch math objects for the 60fps animation hot loop
+    this._tmp = {
+      q1: new THREE.Quaternion(),
+      q2: new THREE.Quaternion(),
+      q3: new THREE.Quaternion(),
+      q4: new THREE.Quaternion(),
+      e1: new THREE.Euler(0, 0, 0, "XYZ"),
+      v1: new THREE.Vector3(),
+      v2: new THREE.Vector3(),
+      v3: new THREE.Vector3(),
+      v4: new THREE.Vector3(),
+      v5: new THREE.Vector3(),
+      v6: new THREE.Vector3(),
+      whiteCol: new THREE.Color(0xffffff),
+      targets: Object.create(null),
+      visemeAccum: Object.create(null),
+    };
+    this._hairZoneSpecs = [
+      { key: "L", anchor: new THREE.Vector3( 0.095, -0.065,  0.010), stiffnessMul: 1.00 },
+      { key: "R", anchor: new THREE.Vector3(-0.095, -0.065,  0.010), stiffnessMul: 0.94 },
+      { key: "B", anchor: new THREE.Vector3( 0.000, -0.075, -0.105), stiffnessMul: 0.86 },
+    ];
+    this._lastEffectiveLashGlam = -1;
+    this._tabHidden = typeof document !== "undefined" ? document.hidden : false;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0c1018);
@@ -257,6 +305,21 @@ export class AvatarController {
     this.scene.environment = pmrem.fromScene(this._createPortraitStudioEnv(), 0.035).texture;
     this.scene.environmentIntensity = 0.28;
     pmrem.dispose();
+
+    // Real captured studio HDRI replaces the procedural panels once loaded (true IBL + soft cyclorama backdrop)
+    this._backdropColor = this.scene.background;
+    this.studioEnv = null;
+    loadStudioEnvironment().then((tex) => {
+      const proceduralEnv = this.scene.environment;
+      this.studioEnv = tex;
+      this.scene.environment = tex;
+      this.scene.environmentRotation.y = STUDIO_ENV_ROTATION_Y;
+      this.scene.background = tex;
+      this.scene.backgroundRotation.y = STUDIO_ENV_ROTATION_Y;
+      this.scene.backgroundBlurriness = 0.3;
+      if (proceduralEnv) proceduralEnv.dispose();
+      this.setLightingPreset(this.activeLightingPreset);
+    }).catch((err) => console.warn("Studio HDRI unavailable, keeping procedural studio environment:", err));
 
     // Classic 85mm f/1.8 Studio Portrait Telephoto Lens (fov 22 -> flattering facial compression, hero framing on 16:9!)
     this.camera = new THREE.PerspectiveCamera(22, 1, 0.05, 20);
@@ -301,6 +364,7 @@ export class AvatarController {
     this.lashMaterials = [];
     this.lashMascaraUniforms = [];
     this.currentLashLength = 0.35;
+    this._lastEffectiveLashGlam = -1;
     this.skinMaterials = [];
     this.skinAgeUniforms = [];
     this.skinMakeupUniforms = [];
@@ -343,6 +407,7 @@ export class AvatarController {
     this.animTargets = {
       skinColor: new THREE.Color(SKIN_TONE_TINTS[this.activeSkinTone]),
       hairColor: new THREE.Color(HAIR_COLOR_TINTS[this.activeHairColor]),
+      beardColor: new THREE.Color(HAIR_COLOR_TINTS[this.activeHairColor]).multiplyScalar(0.78),
       scalpColor: new THREE.Color(HAIR_COLOR_TINTS[this.activeHairColor]).multiplyScalar(0.76),
       browColor: new THREE.Color(HAIR_COLOR_TINTS[this.activeHairColor]).multiplyScalar(0.78),
       hairShape: { volume: 0.0, length: 0.0, wave: 0.0 },
@@ -403,30 +468,33 @@ export class AvatarController {
     };
     this.pupilScale = 1.0;
 
-    // Load 2K dynamic Wrinkles, Makeup & Cyberpunk Detail/Scar/Tattoo/Cyberware maps!
+    // Load 2K dynamic Wrinkles, Makeup & Cyberpunk Detail/Scar/Tattoo/Cyberware maps with anisotropic filtering!
     const texLoader = new THREE.TextureLoader();
-    const loadDataTex = (path) => {
+    const maxAniso = Math.min(this.renderQuality === "ultra" ? 8 : 4, this.renderer.capabilities.getMaxAnisotropy());
+    const loadDataTex = (path, repeat = false) => {
       const t = texLoader.load(path);
       t.flipY = false; // glTF UV convention!
       t.colorSpace = THREE.NoColorSpace;
-      t.wrapS = THREE.ClampToEdgeWrapping;
-      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      t.anisotropy = maxAniso;
       return t;
     };
     this.wrinkleTex     = loadDataTex("/assets/skin_wrinkles_normal.webp?v=4");
     this.tensionTex     = loadDataTex("/assets/skin_tension_masks.webp?v=4");
-    this.microPoreTex   = texLoader.load("/assets/skin_micropore_normal.webp?v=4");
-    this.microPoreTex.flipY = false;
-    this.microPoreTex.colorSpace = THREE.NoColorSpace;
-    this.microPoreTex.wrapS = THREE.RepeatWrapping;
-    this.microPoreTex.wrapT = THREE.RepeatWrapping;
+    this.microPoreTex   = loadDataTex("/assets/skin_micropore_normal.webp?v=4", true);
     this.makeupTex      = loadDataTex("/assets/skin_makeup_masks.webp?v=6");
-    this.detailsTex     = loadDataTex("/assets/skin_details_masks.webp?v=2");
+    this.detailsTex     = loadDataTex("/assets/skin_details_masks.webp?v=3");
     this.scarsTex       = loadDataTex("/assets/skin_scars_masks.webp?v=2");
     this.scarsNrmTex    = loadDataTex("/assets/skin_scars_normal.webp?v=2");
     this.tattoosTex     = loadDataTex("/assets/skin_tattoos_masks.webp?v=2");
     this.cyberTex       = loadDataTex("/assets/skin_cyberware_masks.webp?v=2");
     this.cyberNrmTex    = loadDataTex("/assets/skin_cyberware_normal.webp?v=2");
+    this._sharedDataTexSet = new Set([
+      this.wrinkleTex, this.tensionTex, this.microPoreTex, this.makeupTex,
+      this.detailsTex, this.scarsTex, this.scarsNrmTex, this.tattoosTex,
+      this.cyberTex, this.cyberNrmTex,
+    ]);
     this.currentWeights = {};
     this.morphVel = {};
     this.targetExpression = {};
@@ -447,17 +515,27 @@ export class AvatarController {
     // Procedural life state
     this.clock = new THREE.Clock();
     this.state = "idle"; // idle | listening | thinking | speaking
-    this.mood = "neutral"; // neutral | happy | curious | surprised | empathetic
+    this.mood = "neutral"; // neutral | happy | curious | surprised | empathetic | focus | ...
     this.pointer = { x: 0, y: 0 };
     this.saccade = { x: 0, y: 0, nextAt: 1.8 };
     this.blink = { value: 0, nextAt: 2.5, phase: "idle", timer: 0 };
     this.swallow = { active: false, elapsed: 0, duration: 0.72, nextAt: 8.5 };
     this.activeHeadYaw = 0;
     this.nodTimer = 0;
+    // Attentive Focus state when user is actively speaking into microphone!
+    this.userSpeaking = {
+      active: false,
+      blend: 0,
+      lastBurstAt: 0,
+      nextNodAt: 0,
+      nodPulse: 0,
+      tiltDir: 1,
+    };
 
     // Autonomous Idle Posture, Yawn & Sleep/Wake-Up Lifecycle Director
     this.idleLife = {
       active: null,
+      fromSpeech: false,
       elapsed: 0,
       duration: 2.4,
       nextAt: 1.1,
@@ -524,16 +602,18 @@ export class AvatarController {
     const key = new THREE.DirectionalLight(0xfff0e0, 2.05);
     key.position.set(-1.45, 1.05, 1.05);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.near = 0.6;
-    key.shadow.camera.far = 3.8;
-    key.shadow.camera.left = -0.28;
-    key.shadow.camera.right = 0.28;
-    key.shadow.camera.top = 0.28;
-    key.shadow.camera.bottom = -0.28;
-    key.shadow.bias = -0.00028;
-    key.shadow.normalBias = 0.0042;
-    key.shadow.radius = 4.2;
+    const shadowRes = this.renderQuality === "ultra" ? 2048 : 1024;
+    key.shadow.mapSize.set(shadowRes, shadowRes);
+    key.shadow.camera.near = 0.65;
+    key.shadow.camera.far = 3.4;
+    // Tight head/bust frustum packs ~5x higher shadow texel density across hair, brow, nose & chin!
+    key.shadow.camera.left = -0.24;
+    key.shadow.camera.right = 0.24;
+    key.shadow.camera.top = 0.24;
+    key.shadow.camera.bottom = -0.26;
+    key.shadow.bias = -0.00022;
+    key.shadow.normalBias = 0.0034;
+    key.shadow.radius = softboxShadowRadius(key);
     this.scene.add(key);
 
     // Soft cool studio fill (replaces harsh CG shadow cliffs with real diffused photography fill!)
@@ -555,8 +635,8 @@ export class AvatarController {
     rimL.position.set(-1.15, 0.45, -1.15);
     this.scene.add(rimL);
 
-    // Subtle localized cornea accent catchlight (primary pinpoint catchlight comes from key light on optical cornea!)
-    const eyeCatch = new THREE.PointLight(0xffffff, 0.06, 2.5);
+    // Keep extra eye point light off (primary catchlight is computed cleanly on optical cornea!)
+    const eyeCatch = new THREE.PointLight(0xffffff, 0.0, 2.5);
     eyeCatch.position.set(-0.28, 0.24, 0.92);
     this.scene.add(eyeCatch);
 
@@ -569,7 +649,8 @@ export class AvatarController {
     if (!L) return;
     const configs = {
       rembrandt: {
-        bg: 0x0c1018, env: 0.20, exp: 1.04,
+        bg: 0x0c1018, env: 0.20, exp: 1.04, backdrop: 0.16,
+        backdropGlow: [0.060, 0.082, 0.135],
         hemi: [0xdce8ff, 0x42302a, 0.24],
         key:  [0xfff0e0, 2.05, [-1.45, 1.05, 1.05]],
         fill: [0xb8d0f8, 0.54, [1.65, 0.12, 0.85]],
@@ -578,7 +659,8 @@ export class AvatarController {
         rimL: [0xffd9b0, 0.34],
       },
       golden: {
-        bg: 0x110d0b, env: 0.18, exp: 1.02,
+        bg: 0x110d0b, env: 0.18, exp: 1.02, backdrop: 0.13,
+        backdropGlow: [0.130, 0.075, 0.045],
         hemi: [0xb4c6ee, 0x4a291a, 0.20],
         key:  [0xffcf99, 2.25, [-1.60, 0.55, 0.95]],
         fill: [0x7ca2eb, 0.50, [1.65, 0.35, 0.80]],
@@ -587,7 +669,8 @@ export class AvatarController {
         rimL: [0x88b0ff, 0.30],
       },
       noir: {
-        bg: 0x07090e, env: 0.12, exp: 1.05,
+        bg: 0x07090e, env: 0.12, exp: 1.05, backdrop: 0.05,
+        backdropGlow: [0.045, 0.058, 0.088],
         hemi: [0x9eb4d8, 0x181518, 0.12],
         key:  [0xfff4ea, 2.45, [-1.75, 0.78, 0.65]],
         fill: [0x7aa2e8, 0.26, [1.70, 0.10, 0.70]],
@@ -596,7 +679,8 @@ export class AvatarController {
         rimL: [0xffdfc2, 0.26],
       },
       daylight: {
-        bg: 0x121721, env: 0.26, exp: 1.02,
+        bg: 0x121721, env: 0.26, exp: 1.02, backdrop: 0.34,
+        backdropGlow: [0.088, 0.108, 0.148],
         hemi: [0xf0f5ff, 0x52423a, 0.32],
         key:  [0xfff8f0, 1.75, [-1.15, 0.95, 1.30]],
         fill: [0xd6e6ff, 0.66, [1.45, 0.25, 1.10]],
@@ -606,10 +690,18 @@ export class AvatarController {
       },
     };
     const c = configs[preset] || configs.rembrandt;
-    this.scene.background.setHex(c.bg);
-    this.scene.environmentIntensity = c.env;
+    // With the captured studio HDRI active, ambient light comes from the image (occluded + reflected correctly)
+    // instead of the flat hemisphere light, and the blurred cyclorama replaces the painted backdrop glow.
+    const studio = Boolean(this.studioEnv);
+    this._backdropColor.setHex(c.bg);
+    this.scene.environmentIntensity = studio ? c.env * 1.3 : c.env;
+    this.scene.backgroundIntensity = studio ? c.backdrop : 1.0;
     this.renderer.toneMappingExposure = c.exp;
-    L.hemi.color.setHex(c.hemi[0]); L.hemi.groundColor.setHex(c.hemi[1]); L.hemi.intensity = c.hemi[2];
+    if (this.gradePass && this.gradePass.uniforms.uBackdropGlow) {
+      if (studio) this.gradePass.uniforms.uBackdropGlow.value.set(0, 0, 0);
+      else this.gradePass.uniforms.uBackdropGlow.value.set(...c.backdropGlow);
+    }
+    L.hemi.color.setHex(c.hemi[0]); L.hemi.groundColor.setHex(c.hemi[1]); L.hemi.intensity = c.hemi[2] * (studio ? 0.5 : 1.0);
     L.key.color.setHex(c.key[0]); L.key.intensity = c.key[1]; L.key.position.set(...c.key[2]);
     L.fill.color.setHex(c.fill[0]); L.fill.intensity = c.fill[1]; L.fill.position.set(...c.fill[2]);
     L.bounce.color.setHex(c.bounce[0]); L.bounce.intensity = c.bounce[1];
@@ -618,31 +710,62 @@ export class AvatarController {
   }
 
   _setupPostProcessing() {
+    if (this.composer) {
+      try {
+        this.composer.renderTarget1?.dispose();
+        this.composer.renderTarget2?.dispose();
+        this.bloomPass?.dispose();
+        this.scenePass?.dispose();
+      } catch (_) {}
+    }
     this.composer = null;
     this.gradePass = null;
+    this.bloomPass = null;
+    this.scenePass = null;
+    this.aoPass = null;
     try {
       const w = Math.max(this.canvas.clientWidth || window.innerWidth, 1);
       const h = Math.max(this.canvas.clientHeight || window.innerHeight, 1);
-      const pr = Math.min(window.devicePixelRatio || 1, 2);
-      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, {
-        type: THREE.HalfFloatType,
-        samples: 4,
-      });
+      const q = this.renderQuality || "ultra";
+      const maxDpr = q === "ultra" ? 2 : (q === "balanced" ? 1.5 : 1.15);
+      const basePr = Math.min(window.devicePixelRatio || 1, maxDpr);
+      const pr = basePr * this.resGovernor.scale;
+      // 2x MSAA at 2x Retina = 8x effective samples/CSS-px at half the MSAA resolve cost; 4x MSAA on 1x screens!
+      const msaaSamples = q === "performance" ? 0 : (basePr >= 1.75 ? 2 : 4);
+      const rtW = Math.max(1, Math.floor(w * pr));
+      const rtH = Math.max(1, Math.floor(h * pr));
+      // Post chain runs on plain (non-MSAA) buffers; only the scene pass below is multisampled
+      const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: THREE.HalfFloatType, depthBuffer: false });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
 
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      // MSAA scene render + ground-truth ambient occlusion from its depth buffer
+      // (contact shading under hair, around nose wings, lids, chin & collar)
+      this.scenePass = new StudioScenePass(this.scene, this.camera, {
+        samples: msaaSamples,
+        ao: q === "performance" ? null : { resolutionScale: q === "ultra" ? 0.5 : 0.4, intensity: 0.85 },
+      });
+      this.aoPass = this.scenePass.aoPass;
+      this.composer.addPass(this.scenePass);
 
-      // Whisper-subtle optical bloom strictly for sparkling corneal catchlights (NEVER blooms skin into waxy plastic!)
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.045, 0.45, 0.98);
+      // Whisper-subtle optical bloom at half CSS resolution (4x-16x lower GPU fill-rate + silkier catchlight/neon halo!)
+      const bw = Math.max(1, Math.floor(w * 0.5));
+      const bh = Math.max(1, Math.floor(h * 0.5));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.048, 0.48, 0.96);
+      this.bloomPass.enabled = q !== "performance";
       this.composer.addPass(this.bloomPass);
+      this.bloomPass.setSize(bw, bh);
 
-      // Subtle Studio DSLR Color Grade: optical lens vignette + fine 35mm ISO grain + shadow depth!
+      // Studio DSLR Post-Grade: adaptive edge-clamped micro-sharpen + cyclorama backdrop glow + vignette + banding-free triangular dither!
+      const sharpAmt = q === "ultra" ? 0.18 : (q === "balanced" ? 0.12 : 0.0);
       const PhotoGradeShader = {
         uniforms: {
-          tDiffuse: { value: null },
-          uTime: { value: 0.0 },
+          tDiffuse:      { value: null },
+          uTime:         { value: 0.0 },
+          uTexelSize:    { value: new THREE.Vector2(1.0 / Math.max(1, w * pr), 1.0 / Math.max(1, h * pr)) },
+          uSharpness:    { value: sharpAmt },
+          uBackdropGlow: { value: new THREE.Vector3(0.060, 0.082, 0.135) },
         },
         vertexShader: `
           varying vec2 vUv;
@@ -653,6 +776,9 @@ export class AvatarController {
         fragmentShader: `
           uniform sampler2D tDiffuse;
           uniform float uTime;
+          uniform vec2 uTexelSize;
+          uniform float uSharpness;
+          uniform vec3 uBackdropGlow;
           varying vec2 vUv;
           float hash12(vec2 p) {
             vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -661,21 +787,45 @@ export class AvatarController {
           }
           void main() {
             vec4 col = texture2D(tDiffuse, vUv);
-            // Subtle radial studio backdrop glow & optical lens corner vignette
-            vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
+            // 1. Edge-clamped RCAS-lite micro-sharpen (tightens eyelashes, iris fibers, pores & hair strands with ZERO halos!)
+            if (uSharpness > 0.005) {
+              vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexelSize.y)).rgb;
+              vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexelSize.y)).rgb;
+              vec3 e = texture2D(tDiffuse, vUv + vec2(uTexelSize.x, 0.0)).rgb;
+              vec3 w = texture2D(tDiffuse, vUv - vec2(uTexelSize.x, 0.0)).rgb;
+              vec3 avg = (n + s + e + w) * 0.25;
+              vec3 mn = min(col.rgb, min(min(n, s), min(e, w)));
+              vec3 mx = max(col.rgb, max(max(n, s), max(e, w)));
+              // Automatically dampen sharpening on ultra-high-contrast silhouette edges to prevent haloing
+              vec3 contrast = mx - mn;
+              float edgeDamp = 1.0 - smoothstep(0.18, 0.55, max(contrast.r, max(contrast.g, contrast.b)));
+              vec3 sharp = col.rgb + (col.rgb - avg) * (uSharpness * (0.45 + 0.55 * edgeDamp));
+              col.rgb = clamp(sharp, mn, mx);
+            }
+            // 2. Subtle Portrait Studio Cyclorama Key-Glow on dark backdrop (clean separation behind dark hair!)
+            vec2 d = (vUv - vec2(0.5, 0.52)) * vec2(1.15, 1.0);
             float r2 = dot(d, d);
-            float vig = clamp(1.0 - r2 * 0.62, 0.64, 1.0);
+            float lum = dot(col.rgb, vec3(0.299, 0.587, 0.114));
+            float bgMask = smoothstep(0.115, 0.025, lum);
+            float cycFalloff = exp(-r2 * 2.8);
+            col.rgb += uBackdropGlow * (cycFalloff * bgMask * 0.48);
+
+            // 3. Optical 85mm prime lens corner vignette
+            float vig = clamp(1.0 - r2 * 0.58, 0.66, 1.0);
             col.rgb *= vig;
-            // Subtle darkroom contrast curve in shadows & midtones (removes washed-out CG haze)
+
+            // 4. Subtle darkroom contrast curve in shadows & midtones
             col.rgb = max(col.rgb, vec3(0.0));
-            col.rgb = mix(col.rgb, col.rgb * col.rgb * (3.0 - 2.0 * clamp(col.rgb, 0.0, 1.0)), 0.10);
-            // Ultra-fine photographic ISO 100 film grain (subtle warmth without adding skin grit)
-            float grain = (hash12(gl_FragCoord.xy + fract(uTime) * 113.0) - 0.5) * 0.006;
-            col.rgb += vec3(grain);
+            col.rgb = mix(col.rgb, col.rgb * col.rgb * (3.0 - 2.0 * clamp(col.rgb, 0.0, 1.0)), 0.09);
+
+            // 5. Triangular-PDF dithered fine ISO 100 grain (zero 8-bit backdrop banding!)
+            float tOff = fract(uTime) * 113.0;
+            float dither = (hash12(gl_FragCoord.xy + tOff) + hash12(gl_FragCoord.xy + tOff + 47.3) - 1.0) * 0.0055;
+            col.rgb += vec3(dither);
             gl_FragColor = col;
           }`,
       };
-      // Apply AgX cinema tone mapping + sRGB conversion BEFORE subtle display-space lens vignette & fine ISO grain!
+      // Apply AgX cinema tone mapping + sRGB conversion BEFORE subtle display-space sharpen, vignette & dither!
       this.composer.addPass(new OutputPass());
       this.gradePass = new ShaderPass(PhotoGradeShader);
       this.composer.addPass(this.gradePass);
@@ -683,6 +833,53 @@ export class AvatarController {
       console.warn("Post-processing fallback to direct render:", err);
       this.composer = null;
     }
+  }
+
+  /** Speech synthesis jobs are in flight on the shared GPU. */
+  setSynthesisBusy(busy) {
+    this._synthBusy = Boolean(busy);
+  }
+
+  /** The listener is waiting for audio that is still being synthesized (nothing audible yet). */
+  setSynthesisWaiting(waiting) {
+    this._synthWaiting = Boolean(waiting);
+    this._synthWaitingSince = performance.now();
+  }
+
+  setRenderQuality(mode = "ultra") {
+    const valid = mode === "ultra" || mode === "balanced" || mode === "performance" ? mode : "ultra";
+    this.renderQuality = valid;
+    const maxDpr = valid === "ultra" ? 2 : (valid === "balanced" ? 1.5 : 1.15);
+    const pr = Math.min(window.devicePixelRatio || 1, maxDpr) * this.resGovernor.scale;
+    this.renderer.setPixelRatio(pr);
+
+    // Update shadow map resolution & penumbra softness live
+    if (this.lights?.key) {
+      const shadowRes = valid === "ultra" ? 2048 : 1024;
+      const k = this.lights.key;
+      if (k.shadow.mapSize.x !== shadowRes) {
+        k.shadow.mapSize.set(shadowRes, shadowRes);
+        if (k.shadow.map) {
+          k.shadow.map.dispose();
+          k.shadow.map = null;
+        }
+      }
+      k.shadow.radius = softboxShadowRadius(k);
+    }
+
+    // Update texture anisotropy on shared data textures
+    const aniso = Math.min(valid === "ultra" ? 8 : (valid === "balanced" ? 4 : 2), this.renderer.capabilities.getMaxAnisotropy());
+    if (this._sharedDataTexSet) {
+      for (const tex of this._sharedDataTexSet) {
+        tex.anisotropy = aniso;
+        tex.needsUpdate = true;
+      }
+    }
+
+    // Rebuild composer with matching MSAA/Bloom/Sharpness settings and re-sync lighting glow
+    this._setupPostProcessing();
+    this._onResize();
+    this.setLightingPreset(this.activeLightingPreset);
   }
 
   _setupTransitionFX() {
@@ -773,6 +970,13 @@ export class AvatarController {
 
   _bindEvents() {
     window.addEventListener("resize", () => this._onResize());
+    document.addEventListener("visibilitychange", () => {
+      this._tabHidden = document.hidden;
+      if (!document.hidden && this.clock) {
+        // Reset delta clock on return so physics/transitions never jump!
+        this.clock.getDelta();
+      }
+    });
     window.addEventListener("pointermove", (e) => {
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = -((e.clientY / window.innerHeight) * 2 - 1);
@@ -804,7 +1008,7 @@ export class AvatarController {
    * Trigger a rich multi-phase human gesture (facial muscles, eyes, neck/larynx, chest & optional synthesized foley!):
    * Supported: "cough", "whistle", "sneeze", "throatClear", "sigh", "gasp", "nodYes", "shakeNo", "eyeRoll", "yawn"
    */
-  triggerGesture(name, { withSound = true } = {}) {
+  triggerGesture(name, { withSound = true, duringSpeech = false } = {}) {
     const durations = {
       cough: 1.95,
       whistle: 2.75,
@@ -821,12 +1025,13 @@ export class AvatarController {
     };
     if (!(name in durations)) return;
     this.notifyActivity();
-    if (this.mood !== "neutral") this.mood = "neutral";
+    if (!duringSpeech && this.mood !== "neutral") this.mood = "neutral";
     this.idleLife.active = name;
+    this.idleLife.fromSpeech = Boolean(duringSpeech);
     this.idleLife.elapsed = 0;
     this.idleLife.duration = durations[name];
     this.idleLife.dir = Math.random() < 0.5 ? 1 : -1;
-    if (withSound) {
+    if (withSound && !duringSpeech) {
       this._playGestureSound(name);
     }
   }
@@ -1155,24 +1360,45 @@ export class AvatarController {
   }
 
   _onResize() {
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
-    this.camera.aspect = w / Math.max(h, 1);
+    const w = Math.max(this.canvas.clientWidth || window.innerWidth, 1);
+    const h = Math.max(this.canvas.clientHeight || window.innerHeight, 1);
+    const maxDpr = this.renderQuality === "ultra" ? 2 : (this.renderQuality === "balanced" ? 1.5 : 1.15);
+    const pr = Math.min(window.devicePixelRatio || 1, maxDpr) * this.resGovernor.scale;
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     if (this.composer) {
+      this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
+      if (this.bloomPass) {
+        this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      }
+      if (this.gradePass && this.gradePass.uniforms.uTexelSize) {
+        this.gradePass.uniforms.uTexelSize.value.set(1.0 / Math.max(1, w * pr), 1.0 / Math.max(1, h * pr));
+      }
     }
   }
 
   async loadModel(url, onProgress) {
     if (this.avatarRoot) {
       this.scene.remove(this.avatarRoot);
+      const disposedTextures = new Set();
       this.avatarRoot.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
+        if (obj.customDepthMaterial) obj.customDepthMaterial.dispose();
         if (obj.material) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach((m) => m.dispose());
+          mats.forEach((m) => {
+            for (const tk of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "alphaMap"]) {
+              const tex = m[tk];
+              if (tex && !disposedTextures.has(tex) && (!this._sharedDataTexSet || !this._sharedDataTexSet.has(tex))) {
+                disposedTextures.add(tex);
+                tex.dispose();
+              }
+            }
+            m.dispose();
+          });
         }
       });
       this.avatarRoot = null;
@@ -1187,6 +1413,7 @@ export class AvatarController {
     this.lashMaterials = [];
     this.lashMascaraUniforms = [];
     this.currentLashLength = 0.35;
+    this._lastEffectiveLashGlam = -1;
     this.skinMaterials = [];
     this.skinAgeUniforms = [];
     this.skinMakeupUniforms = [];
@@ -1241,10 +1468,12 @@ export class AvatarController {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           mats.forEach((m) => {
             m.transparent = true;
-            m.opacity = 0.14;
-            m.roughness = 0.05;
+            m.opacity = 0.06;
+            m.roughness = 0.24;
             m.metalness = 0.0;
-            m.envMapIntensity = 0.25;
+            m.envMapIntensity = 0.08;
+            if ("clearcoat" in m) { m.clearcoat = 0.0; m.clearcoatRoughness = 1.0; }
+            if ("specularIntensity" in m) { m.specularIntensity = 0.18; }
             m.depthWrite = false;
           });
           obj.renderOrder = 3;
@@ -1275,7 +1504,8 @@ export class AvatarController {
           });
         }
         // Enable anisotropic texture filtering on all avatar textures for razor-sharp grazing hair strands & skin detail!
-        const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+        const anisoCap = this.renderQuality === "ultra" ? 8 : (this.renderQuality === "balanced" ? 4 : 2);
+        const maxAniso = Math.min(anisoCap, this.renderer.capabilities.getMaxAnisotropy());
         const allMats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of allMats) {
           if (!mat) continue;
@@ -1348,7 +1578,7 @@ export class AvatarController {
                   uHairB0: { value: new THREE.Vector3() }, uHairB1: { value: new THREE.Vector3() }, uHairB2: { value: new THREE.Vector3() },
                 };
                 this.hairPhysicsUniforms.push(hairU);
-                hm.customProgramCacheKey = () => "avatar_hair_physics_v10";
+                hm.customProgramCacheKey = () => "avatar_hair_physics_v12";
                 hm.onBeforeCompile = (shader) => {
                   Object.assign(shader.uniforms, hairU);
                   shader.vertexShader = shader.vertexShader
@@ -1364,7 +1594,8 @@ export class AvatarController {
                        uniform vec3 uHairL0; uniform vec3 uHairL1; uniform vec3 uHairL2;
                        uniform vec3 uHairR0; uniform vec3 uHairR1; uniform vec3 uHairR2;
                        uniform vec3 uHairB0; uniform vec3 uHairB1; uniform vec3 uHairB2;
-                       varying vec3 vHairPos;`
+                       varying vec3 vHairPos;
+                       varying vec3 vHairStrandDirView;`
                     )
                     .replace(
                       "#include <begin_vertex>",
@@ -1436,12 +1667,11 @@ export class AvatarController {
                            }
                          }
 
-                         // When head nods forward (disp.z > 0), part side strands gently outward laterally around cheeks/shoulders
-                         // instead of sweeping straight through the cheekbones & anterior neck!
+                         // When head nods forward (disp.z > 0), part side strands gently around cheeks without splaying sideways!
                          if (disp.z > 0.0) {
                            float sideSgn = origPos.x >= 0.0 ? 1.0 : -1.0;
                            float cheekBand = smoothstep(0.065, -0.025, origPos.y) * smoothstep(-0.04, 0.03, origPos.z);
-                           disp.x += sideSgn * disp.z * 0.42 * cheekBand;
+                           disp.x += sideSgn * disp.z * 0.16 * cheekBand;
                          }
 
                          float swing2 = dot(disp.xz, disp.xz);
@@ -1449,103 +1679,132 @@ export class AvatarController {
                          nextPos = transformed + disp;
                        }
 
-                       // 4. STRICT HARD (100% ZERO-PENETRATION) Multi-Shell + Pitch-Compensated Neck/Chest Collision!
-                       // (a) Upper Cranial Vault & Scalp Shell (+5mm clearance for hair ribbon chords & morphs!)
-                       if (nextPos.y > -0.015) {
-                         vec3 crC = vec3(0.0, 0.025, -0.0115);
-                         vec3 crR = vec3(0.0805, 0.0990, 0.1010);
-                         float origDCr = length((origPos - crC) / crR);
-                         float minDCr = min(origDCr, 1.008);
-                         vec3 qCr = (nextPos - crC) / crR;
-                         float dCr = length(qCr);
-                         if (dCr < minDCr && dCr > 1e-4) {
-                           nextPos = crC + (qCr / dCr) * crR * minDCr;
+                       // 4. Smooth, Rest-Preserving Multi-Shell + Pitch-Compensated Neck/Chest Collision!
+                       //    KEY RULE: Every shell respects each strand's rest clearance min(origD, 1.0) and blends smoothly
+                       //    (NO hard Y/Z step walls and NO sideways X-crush flattening of long hair strands!).
+                       // (a) Upper Cranial Vault & Scalp Shell
+                       {
+                         float crW = smoothstep(-0.035, 0.005, nextPos.y);
+                         if (crW > 0.001) {
+                           vec3 crC = vec3(0.0, 0.024, -0.0115);
+                           vec3 crR = vec3(0.076, 0.096, 0.096);
+                           float origDCr = length((origPos - crC) / crR);
+                           float minDCr = min(origDCr, 1.004);
+                           vec3 qCr = (nextPos - crC) / crR;
+                           float dCr = length(qCr);
+                           if (dCr < minDCr && dCr > 1e-4) {
+                             vec3 pushedCr = crC + (qCr / dCr) * crR * minDCr;
+                             nextPos = mix(nextPos, pushedCr, crW);
+                           }
                          }
                        }
-                       // (b) Dedicated Forehead & Temple Guard Shell (stops front bangs from ever entering forehead/brow!)
-                       if (nextPos.y > 0.002 && nextPos.z > -0.005) {
-                         vec3 fhC = vec3(0.0, 0.046, 0.016);
-                         vec3 fhR = vec3(0.072, 0.058, 0.078);
-                         float origDFh = length((origPos - fhC) / fhR);
-                         float minDFh = min(origDFh, 1.010);
-                         vec3 qFh = (nextPos - fhC) / fhR;
-                         float dFh = length(qFh);
-                         if (dFh < minDFh && dFh > 1e-4) {
-                           nextPos = fhC + (qFh / dFh) * fhR * minDFh;
+                       // (b) Smooth Forehead & Temple Guard Shell (blended, zero hard Z=-0.005 step!)
+                       {
+                         float fhW = smoothstep(-0.008, 0.022, nextPos.y) * smoothstep(-0.020, 0.015, nextPos.z);
+                         if (fhW > 0.001) {
+                           vec3 fhC = vec3(0.0, 0.046, 0.014);
+                           vec3 fhR = vec3(0.068, 0.056, 0.074);
+                           float origDFh = length((origPos - fhC) / fhR);
+                           float minDFh = min(origDFh, 1.004);
+                           vec3 qFh = (nextPos - fhC) / fhR;
+                           float dFh = length(qFh);
+                           if (dFh < minDFh && dFh > 1e-4) {
+                             vec3 pushedFh = fhC + (qFh / dFh) * fhR * minDFh;
+                             nextPos = mix(nextPos, pushedFh, fhW);
+                           }
                          }
                        }
-                       // (c) Hard Face / Cheekbone / Jaw / Chin Shell (NEVER weakened when swinging forward into face!)
-                       if (nextPos.y <= 0.046 && nextPos.y > -0.092) {
-                         vec3 fcC = vec3(0.0, -0.010, 0.004);
-                         float jawNarrow = mix(0.066, 0.087, smoothstep(-0.084, 0.016, nextPos.y));
-                         vec3 fcR = vec3(jawNarrow, 0.088, 0.098);
-                         // Allow tight nape/ear roots at rest, but enforce FULL 1.015 shell whenever strands move forward (z > -0.015)!
-                         float origDFc = length((origPos - fcC) / fcR);
-                         float fwdStrict = smoothstep(-0.025, 0.015, nextPos.z);
-                         float minDFc = mix(min(origDFc, 1.012), 1.015, fwdStrict);
-                         vec3 qFc = (nextPos - fcC) / fcR;
-                         float dFc = length(qFc);
-                         if (dFc < minDFc && dFc > 1e-4) {
-                           // Bias push-out slightly laterally so hair glides gracefully outside cheekbones instead of hovering in front of face
-                           vec3 pushDir = normalize(vec3(qFc.x * 1.25, qFc.y * 0.55, qFc.z));
-                           nextPos = fcC + pushDir * fcR * minDFc;
+                       // (c) Smooth Anatomical Face / Cheekbone / Jaw Shell (ALWAYS respects origDFc -> zero invisible wall!)
+                       {
+                         float fcW = smoothstep(0.065, 0.028, nextPos.y) * smoothstep(-0.108, -0.074, nextPos.y);
+                         if (fcW > 0.001) {
+                           vec3 fcC = vec3(0.0, -0.012, 0.004);
+                           float jawNarrow = mix(0.056, 0.074, smoothstep(-0.084, 0.018, nextPos.y));
+                           vec3 fcR = vec3(jawNarrow, 0.084, 0.088);
+                           float origDFc = length((origPos - fcC) / fcR);
+                           float minDFc = min(origDFc, 1.005);
+                           vec3 qFc = (nextPos - fcC) / fcR;
+                           float dFc = length(qFc);
+                           if (dFc < minDFc && dFc > 1e-4) {
+                             vec3 pushedFc = fcC + (qFc / dFc) * fcR * minDFc;
+                             nextPos = mix(nextPos, pushedFc, fcW);
+                           }
                          }
                        }
-                       // (d) Pitch-Compensated Neck, Collarbone, Shoulders & Upper Chest Collision!
-                       //     When Head nods down by uHeadPitch, the upright Neck & Chest rotate forward/upward in Head-local space.
-                       //     Rotate lower hair into upright Chest/Neck space (-uHeadPitch around neck pivot) before colliding!
-                       if (nextPos.y <= -0.036) {
-                         vec3 neckPivot = vec3(0.0, -0.084, -0.008);
-                         float ang = -uHeadPitch;
-                         float ca = cos(ang);
-                         float sa = sin(ang);
-                         vec3 rP = nextPos - neckPivot;
-                         // Rotate in YZ plane back to upright chest/neck frame
-                         vec3 bodyP = neckPivot + vec3(rP.x, rP.y * ca - rP.z * sa, rP.y * sa + rP.z * ca);
+                       // (d) Smooth Pitch-Compensated Neck, Collarbone, Shoulders & Upper Chest Collision!
+                       {
+                         float bodyW = smoothstep(-0.022, -0.058, nextPos.y);
+                         if (bodyW > 0.001) {
+                           vec3 neckPivot = vec3(0.0, -0.084, -0.008);
+                           float ang = -uHeadPitch;
+                           float ca = cos(ang);
+                           float sa = sin(ang);
+                           vec3 rP = nextPos - neckPivot;
+                           vec3 bodyP = neckPivot + vec3(rP.x, rP.y * ca - rP.z * sa, rP.y * sa + rP.z * ca);
+                           vec3 bodyOrig = origPos;
 
-                         // 1) Upright Neck Cylinder (clears anterior throat & SCM tendons cleanly on downward nod!)
-                         if (bodyP.y <= -0.042 && bodyP.y > -0.155) {
-                           vec2 neckC = vec2(0.0, -0.016);
-                           vec2 relN = bodyP.xz - neckC;
-                           float curRN = length(relN);
-                           float minRN = mix(0.056, 0.062, smoothstep(-0.145, -0.055, bodyP.y));
-                           if (curRN < minRN && curRN > 1e-4) {
-                             bodyP.xz = neckC + (relN / curRN) * minRN;
+                           // 1) Upright Neck Cylinder (respects rest clearance!)
+                           float neckW = smoothstep(-0.036, -0.058, bodyP.y) * smoothstep(-0.160, -0.135, bodyP.y);
+                           if (neckW > 0.001) {
+                             vec2 neckC = vec2(0.0, -0.016);
+                             vec2 relN = bodyP.xz - neckC;
+                             float curRN = length(relN);
+                             float origRN = length(bodyOrig.xz - neckC);
+                             float minRN = min(origRN, mix(0.052, 0.058, smoothstep(-0.145, -0.055, bodyP.y)));
+                             if (curRN < minRN && curRN > 1e-4) {
+                               vec2 pushedN = neckC + (relN / curRN) * minRN;
+                               bodyP.xz = mix(bodyP.xz, pushedN, neckW);
+                             }
                            }
-                         }
-                         // 2) Full Upper Chest / Clavicle / Bust Ellipsoid (stops forward-hanging hair piercing chest/collarbone!)
-                         if (bodyP.y < -0.095) {
-                           vec3 chC = vec3(0.0, -0.186, -0.004);
-                           vec3 chR = vec3(0.168, 0.078, 0.092);
-                           vec3 qCh = (bodyP - chC) / chR;
-                           float dCh = length(qCh);
-                           if (dCh < 1.0 && dCh > 1e-4) {
-                             bodyP = chC + (qCh / dCh) * chR;
+                           // 2) Upper Chest / Clavicle Ellipsoid (respects rest clearance -> zero sideways collapse!)
+                           float chW = smoothstep(-0.082, -0.112, bodyP.y);
+                           if (chW > 0.001) {
+                             vec3 chC = vec3(0.0, -0.186, -0.004);
+                             vec3 chR = vec3(0.148, 0.070, 0.080);
+                             float origDCh = length((bodyOrig - chC) / chR);
+                             float minDCh = min(origDCh, 1.0);
+                             vec3 qCh = (bodyP - chC) / chR;
+                             float dCh = length(qCh);
+                             if (dCh < minDCh && dCh > 1e-4) {
+                               vec3 pushedCh = chC + (qCh / dCh) * chR * minDCh;
+                               bodyP = mix(bodyP, pushedCh, chW);
+                             }
                            }
-                         }
-                         // 3) Dedicated Left & Right Shoulder Capsules
-                         if (bodyP.y < -0.100) {
-                           vec3 shC = vec3(bodyP.x >= 0.0 ? 0.106 : -0.106, -0.168, -0.010);
-                           vec3 relSh = bodyP - shC;
-                           float curRSh = length(relSh);
-                           float minRSh = 0.072;
-                           if (curRSh < minRSh && curRSh > 1e-4) {
-                             bodyP = shC + (relSh / curRSh) * minRSh;
+                           // 3) Smooth Left & Right Shoulder Capsules (respects rest clearance!)
+                           float shW = smoothstep(-0.090, -0.120, bodyP.y);
+                           if (shW > 0.001) {
+                             vec3 shC = vec3(bodyP.x >= 0.0 ? 0.106 : -0.106, -0.168, -0.010);
+                             vec3 relSh = bodyP - shC;
+                             float curRSh = length(relSh);
+                             float origRSh = length(bodyOrig - shC);
+                             float minRSh = min(origRSh, 0.060);
+                             if (curRSh < minRSh && curRSh > 1e-4) {
+                               vec3 pushedSh = shC + (relSh / curRSh) * minRSh;
+                               bodyP = mix(bodyP, pushedSh, shW);
+                             }
                            }
-                         }
 
-                         // Rotate collision-resolved point back into Head-local space (+uHeadPitch)
-                         vec3 bRel = bodyP - neckPivot;
-                         nextPos = neckPivot + vec3(bRel.x, bRel.y * ca + bRel.z * sa, -bRel.y * sa + bRel.z * ca);
+                           // Rotate collision-resolved point back into Head-local space (+uHeadPitch)
+                           vec3 bRel = bodyP - neckPivot;
+                           vec3 resolved = neckPivot + vec3(bRel.x, bRel.y * ca + bRel.z * sa, -bRel.y * sa + bRel.z * ca);
+                           nextPos = mix(nextPos, resolved, bodyW);
+                         }
                        }
                        transformed = nextPos;
-                       vHairPos = nextPos;`
+                       vHairPos = nextPos;
+                       // Smooth artifact-free downward/radial strand tangent in view space (skinned with Head bone!)
+                       vec3 localStrand = normalize(mix(vec3(0.0, -1.0, 0.0), normalize(vec3(nextPos.x, -0.35, nextPos.z) + vec3(0.0, -0.01, 0.0)), smoothstep(0.055, 0.115, nextPos.y)));
+                       #ifdef USE_SKINNING
+                         localStrand = normalize(mat3(skinMatrix) * localStrand);
+                       #endif
+                       vHairStrandDirView = normalize(normalMatrix * localStrand);`
                     );
                   shader.fragmentShader = shader.fragmentShader
                     .replace(
                       "#include <common>",
                       `#include <common>
-                       varying vec3 vHairPos;`
+                       varying vec3 vHairPos;
+                       varying vec3 vHairStrandDirView;`
                     )
                     .replace(
                       "#include <map_fragment>",
@@ -1564,24 +1823,44 @@ export class AvatarController {
                     .replace(
                       "#include <lights_fragment_end>",
                       `#include <lights_fragment_end>
-                       // Artifact-free derivative-free soft satin hair sheen & gentle rim kiss (zero dFdx edge spikes!)
+                       // Artifact-free Shifted-Tangent Kajiya-Kay Dual-Lobe Anisotropic Hair Specular + Dual Studio Rim Halo!
                        #if defined(USE_MAP) && (NUM_DIR_LIGHTS > 0)
                        {
+                         vec3 Vh = normalize(geometryViewDir);
+                         vec3 Nh = normalize(normal);
+                         vec3 Traw = vHairStrandDirView - Nh * dot(vHairStrandDirView, Nh);
+                         vec3 Th = dot(Traw, Traw) > 1e-5 ? normalize(Traw) : normalize(vec3(0.0, -1.0, 0.0));
                          vec3 L_key = directionalLights[0].direction;
                          vec3 C_key = directionalLights[0].color;
-                         vec3 H_key = normalize(L_key + geometryViewDir);
-                         float ndl = max(dot(normal, L_key), 0.0);
+                         vec3 H_key = normalize(L_key + Vh);
+                         float ndl = max(dot(Nh, L_key), 0.0);
                          float fiberLum = dot(diffuseColor.rgb, vec3(0.30, 0.59, 0.11));
-                         float fiberMask = smoothstep(0.05, 0.35, fiberLum);
-                         float crownBand = sin(vMapUv.y * 3.14159) * smoothstep(0.06, 0.35, vMapUv.y);
-                         float softSatin = pow(max(dot(normal, H_key), 0.0), 34.0) * ndl * fiberMask * crownBand * 0.06;
-                         vec3 hairTint = mix(diffuseColor.rgb, vec3(0.92), 0.14);
-                         reflectedLight.directSpecular += C_key * hairTint * softSatin;
+                         float fiberMask = smoothstep(0.04, 0.34, fiberLum);
+                         float crownBand = sin(vMapUv.y * 3.14159) * smoothstep(0.05, 0.32, vMapUv.y);
+                         // Primary cuticle reflection (shifted slightly toward root) + Secondary rich color-tinted internal band
+                         vec3 T1 = normalize(Th - Nh * (0.08 - 0.05 * fiberLum));
+                         vec3 T2 = normalize(Th + Nh * (0.14 + 0.04 * fiberLum));
+                         float tdh1 = dot(T1, H_key);
+                         float tdh2 = dot(T2, H_key);
+                         float kk1 = pow(sqrt(max(0.0, 1.0 - tdh1 * tdh1)), 86.0) * 0.058;
+                         float kk2 = pow(sqrt(max(0.0, 1.0 - tdh2 * tdh2)), 32.0) * 0.082;
+                         float specEnv = smoothstep(0.0, 0.25, ndl) * fiberMask * crownBand;
+                         vec3 primaryTint = mix(diffuseColor.rgb, vec3(0.95, 0.93, 0.90), 0.42);
+                         vec3 secondaryTint = clamp(diffuseColor.rgb * 1.45 + vec3(0.06), 0.0, 1.0);
+                         reflectedLight.directSpecular += C_key * (primaryTint * kk1 + secondaryTint * kk2) * specEnv;
 
+                         // Soft dual back-rim hair silhouette halo (key-side & fill-side studio separation!)
+                         float rimFres = pow(1.0 - clamp(abs(dot(Nh, Vh)), 0.0, 1.0), 3.0);
                          #if NUM_DIR_LIGHTS > 3
                          {
-                           float rimFres = pow(1.0 - clamp(abs(dot(normal, geometryViewDir)), 0.0, 1.0), 3.4);
-                           reflectedLight.directDiffuse += directionalLights[3].color * diffuseColor.rgb * (rimFres * 0.06);
+                           float rimWrap = smoothstep(-0.35, 0.65, dot(Nh, directionalLights[3].direction));
+                           reflectedLight.directDiffuse += directionalLights[3].color * diffuseColor.rgb * (rimFres * (0.045 + 0.065 * rimWrap));
+                         }
+                         #endif
+                         #if NUM_DIR_LIGHTS > 4
+                         {
+                           float rimWrapL = smoothstep(-0.35, 0.65, dot(Nh, directionalLights[4].direction));
+                           reflectedLight.directDiffuse += directionalLights[4].color * diffuseColor.rgb * (rimFres * (0.030 + 0.045 * rimWrapL));
                          }
                          #endif
                        }
@@ -1589,15 +1868,74 @@ export class AvatarController {
                     );
                 };
                 hm.needsUpdate = true;
-                // Crisp alpha-tested shadow casting so hair casts soft shadows onto forehead & cheeks!
+                // Crisp alpha-tested shadow casting synced with live hair sculpting & Verlet swing physics!
+                // Hair also receives the soft key shadow: inner layers sit in the canopy's shade (real volume)
                 obj.castShadow = true;
-                obj.receiveShadow = false;
+                obj.receiveShadow = true;
                 if (hm.map) {
-                  obj.customDepthMaterial = new THREE.MeshDepthMaterial({
+                  const hairDepthMat = new THREE.MeshDepthMaterial({
                     depthPacking: THREE.RGBADepthPacking,
                     map: hm.map,
                     alphaTest: 0.45,
                   });
+                  hairDepthMat.customProgramCacheKey = () => "avatar_hair_depth_physics_v1";
+                  hairDepthMat.onBeforeCompile = (shader) => {
+                    Object.assign(shader.uniforms, hairU);
+                    shader.vertexShader = shader.vertexShader
+                      .replace(
+                        "#include <common>",
+                        `#include <common>
+                         uniform float uHairFlex;
+                         uniform float uHairVolume;
+                         uniform float uHairLength;
+                         uniform float uHairWave;
+                         uniform vec3 uHairL0; uniform vec3 uHairL1; uniform vec3 uHairL2;
+                         uniform vec3 uHairR0; uniform vec3 uHairR1; uniform vec3 uHairR2;
+                         uniform vec3 uHairB0; uniform vec3 uHairB1; uniform vec3 uHairB2;`
+                      )
+                      .replace(
+                        "#include <begin_vertex>",
+                        `#include <begin_vertex>
+                         #ifdef USE_UV
+                           float tipT = clamp(1.0 - uv.y, 0.0, 1.0);
+                         #else
+                           float tipT = smoothstep(0.115, -0.145, transformed.y);
+                         #endif
+                         float hangMask = smoothstep(0.088, -0.015, transformed.y);
+                         float sculptT = pow(tipT, 1.25);
+                         if (abs(uHairVolume) > 0.002) {
+                           vec3 radDir = normalize(transformed - vec3(0.0, 0.028, 0.005) + vec3(0.0, 0.001, 0.0));
+                           transformed += radDir * (uHairVolume * 0.034 * smoothstep(0.08, 0.68, tipT));
+                         }
+                         if (abs(uHairLength) > 0.002) {
+                           transformed.y -= uHairLength * 0.115 * sculptT * hangMask * (0.35 + 0.65 * uHairFlex);
+                         }
+                         if (uHairWave > 0.005) {
+                           float phase = transformed.x * 4.2 + transformed.z * 3.4;
+                           float waveEnv = pow(tipT, 1.35) * hangMask * (0.25 + 0.75 * uHairFlex);
+                           float wAng = tipT * 11.5 + phase * 0.55;
+                           transformed.x += sin(wAng) * 0.0115 * uHairWave * waveEnv;
+                           transformed.z += cos(wAng) * 0.0085 * uHairWave * waveEnv;
+                         }
+                         float flex = pow(tipT, 1.40) * hangMask * uHairFlex;
+                         if (flex > 0.001) {
+                           float wBack  = smoothstep(0.015, -0.055, transformed.z);
+                           float wSide  = 1.0 - wBack * 0.68;
+                           float wLeft  = smoothstep(-0.025, 0.035, transformed.x) * wSide;
+                           float wRight = smoothstep(0.025, -0.035, transformed.x) * wSide;
+                           float wSum   = max(wLeft + wRight + wBack, 0.001);
+                           wLeft /= wSum; wRight /= wSum; wBack /= wSum;
+                           vec3 d0 = uHairL0 * wLeft + uHairR0 * wRight + uHairB0 * wBack;
+                           vec3 d1 = uHairL1 * wLeft + uHairR1 * wRight + uHairB1 * wBack;
+                           vec3 d2 = uHairL2 * wLeft + uHairR2 * wRight + uHairB2 * wBack;
+                           float s0 = smoothstep(0.08, 0.34, tipT);
+                           float s1 = smoothstep(0.24, 0.62, tipT);
+                           float s2 = smoothstep(0.52, 0.96, tipT);
+                           transformed += mix(mix(d0 * s0, d1, s1), d2, s2) * (hangMask * uHairFlex);
+                         }`
+                      );
+                  };
+                  obj.customDepthMaterial = hairDepthMat;
                 }
                 if (Array.isArray(obj.material)) {
                   const idx = obj.material.indexOf(m);
@@ -1663,7 +2001,7 @@ export class AvatarController {
             }
           });
         }
-        // Crystal-Clear Optical Convex Cornea Dome (Additive pinpoint studio catchlights ONLY — zero milky pupil haze!)
+        // Restrained Natural Optical Cornea Dome (KILL glTF clearcoat mirror varnish -> delicate pinpoint catchlight ONLY!)
         if (obj.name.includes("Cornea_")) {
           const origC = Array.isArray(obj.material) ? obj.material[0] : obj.material;
           if (origC) {
@@ -1673,10 +2011,12 @@ export class AvatarController {
             cm.opacity = 1.0;
             cm.blending = THREE.AdditiveBlending;
             cm.depthWrite = false;
-            cm.roughness = 0.04;
+            cm.roughness = 0.18;
             cm.metalness = 0.0;
             cm.envMapIntensity = 0.0;
-            cm.customProgramCacheKey = () => "avatar_cornea_optical_v1";
+            if ("clearcoat" in cm) { cm.clearcoat = 0.0; cm.clearcoatRoughness = 1.0; }
+            if ("specularIntensity" in cm) { cm.specularIntensity = 0.0; }
+            cm.customProgramCacheKey = () => "avatar_cornea_optical_v3";
             cm.onBeforeCompile = (shader) => {
               shader.vertexShader = shader.vertexShader
                 .replace("#include <common>", "#include <common>\nvarying vec2 vCorneaUv;")
@@ -1686,26 +2026,25 @@ export class AvatarController {
                 .replace(
                   "#include <lights_fragment_end>",
                   `#include <lights_fragment_end>
-                   // Suppress all diffuse & broad env wash -> pure pinpoint optical corneal catchlights!
+                   // Suppress all diffuse, env wash & broad gloss -> ONLY a tiny natural studio catchlight spark!
                    reflectedLight.directDiffuse = vec3(0.0);
                    reflectedLight.indirectDiffuse = vec3(0.0);
                    reflectedLight.indirectSpecular = vec3(0.0);
                    vec3 optSpec = vec3(0.0);
                    vec3 Vc = normalize(geometryViewDir);
-                   // Upper eyelid shadow mask on cornea (prevents highlights under the top eyelid!)
-                   float lidMaskC = smoothstep(0.24, 0.42, vCorneaUv.y);
-                   // Smooth radial fade toward outer scleral skirt so no hard mesh edge ever shows
+                   float lidMaskC = smoothstep(0.24, 0.41, vCorneaUv.y);
                    float radC = length(vCorneaUv - vec2(0.5));
-                   float domeMask = smoothstep(0.46, 0.24, radC) * lidMaskC;
+                   float domeMask = smoothstep(0.42, 0.22, radC) * lidMaskC;
                    #if NUM_DIR_LIGHTS > 0
                    {
                      vec3 L0 = directionalLights[0].direction;
                      vec3 C0 = directionalLights[0].color;
                      vec3 H0 = normalize(L0 + Vc);
                      float ndh0 = max(dot(normal, H0), 0.0);
-                     // Tight photographic octabox pinpoint catchlight + delicate corneal bloom halo
-                     float pin0 = pow(ndh0, 620.0) * 1.10 + pow(ndh0, 140.0) * 0.07;
-                     optSpec += C0 * pin0 * domeMask;
+                     // Delicate photographic pinpoint catchlight (zero glass-marble shine, zero bloom blowout!)
+                     float octaCore = smoothstep(0.9968, 0.9990, ndh0) * 0.28;
+                     float pin0 = pow(ndh0, 680.0) * 0.18;
+                     optSpec += C0 * (octaCore + pin0) * domeMask;
                    }
                    #endif
                    #if NUM_DIR_LIGHTS > 1
@@ -1714,11 +2053,11 @@ export class AvatarController {
                      vec3 C1 = directionalLights[1].color;
                      vec3 H1 = normalize(L1 + Vc);
                      float ndh1 = max(dot(normal, H1), 0.0);
-                     optSpec += C1 * (pow(ndh1, 280.0) * 0.16) * domeMask;
+                     optSpec += C1 * (pow(ndh1, 420.0) * 0.06) * domeMask;
                    }
                    #endif
-                   // Whisper-soft wet corneal Fresnel rim strictly near grazing angles
-                   float fresC = pow(1.0 - clamp(dot(normal, Vc), 0.0, 1.0), 5.2) * 0.055 * domeMask;
+                   // Barely-perceptible micro-Fresnel strictly at extreme grazing angles
+                   float fresC = pow(1.0 - clamp(dot(normal, Vc), 0.0, 1.0), 6.0) * 0.012 * domeMask;
                    optSpec += vec3(0.92, 0.96, 1.0) * fresC;
                    reflectedLight.directSpecular = optSpec;`
                 );
@@ -1730,16 +2069,18 @@ export class AvatarController {
             obj.receiveShadow = false;
           }
         }
-        // Clone eye material per side (L/R) & inject live Eye Color, Heterochromia, Matte Fibrous Iris & Socket AO!
+        // Clone eye material per side (L/R) & inject live Eye Color, Heterochromia, Matte Fibrous Iris & Soft Non-Glossy Sclera!
         if (obj.name.includes("Eye_")) {
           const side = obj.name.includes("Eye_L") ? "L" : "R";
           const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
           if (origMat) {
             const m = origMat.clone();
-            // Low-glare inner eyeball (matte fibrous iris + gentle wet sclera; crisp catchlights live on Avatar_Cornea!)
-            m.roughness = 0.36;
+            // Soft natural non-glossy eyeball (zero clearcoat plastic shine!)
+            m.roughness = 0.56;
             m.metalness = 0.0;
-            m.envMapIntensity = 0.14;
+            m.envMapIntensity = 0.05;
+            if ("clearcoat" in m) { m.clearcoat = 0.0; m.clearcoatRoughness = 1.0; }
+            if ("specularIntensity" in m) { m.specularIntensity = 0.12; }
             const eKey = side === "L" ? this.eyeConfig.left : (this.eyeConfig.heterochromia ? this.eyeConfig.right : this.eyeConfig.left);
             const eHex = (EYE_COLORS[eKey] ?? EYE_COLORS.hazel).rgb;
             const cyHex = CYBER_NEONS[this.eyeConfig.cyberColor] ?? CYBER_NEONS.cyan;
@@ -1750,7 +2091,7 @@ export class AvatarController {
               uPupilScale: { value: 1.0 },
             };
             this.eyeUniforms[side] = eyeU;
-            m.customProgramCacheKey = () => "avatar_eye_cyber_v3";
+            m.customProgramCacheKey = () => "avatar_eye_cyber_v4";
             m.onBeforeCompile = (shader) => {
               Object.assign(shader.uniforms, eyeU);
               shader.fragmentShader = shader.fragmentShader
@@ -1828,16 +2169,16 @@ export class AvatarController {
                 .replace(
                   "#include <roughnessmap_fragment>",
                   `#include <roughnessmap_fragment>
-                   // Fibrous matte iris & pupil inside corneal chamber vs soft moist sclera outside!
-                   roughnessFactor = mix(0.26, 0.88, gEyeIrisZone);`
+                   // Matte fibrous iris & softly satin natural sclera (zero wet plastic gloss!)
+                   roughnessFactor = mix(0.54, 0.92, gEyeIrisZone);`
                 )
                 .replace(
                   "#include <lights_fragment_end>",
                   `#include <lights_fragment_end>
-                   // Suppress mirror glare on the inner matte iris (real optical catchlight gleams on Avatar_Cornea!)
-                   float innerSpecKeep = 1.0 - gEyeIrisZone * 0.92;
-                   reflectedLight.directSpecular *= innerSpecKeep * 0.35;
-                   reflectedLight.indirectSpecular *= innerSpecKeep * 0.35;`
+                   // Keep eyeball specular softly restrained so eyes look organic rather than glossy glass!
+                   float innerSpecKeep = 1.0 - gEyeIrisZone * 0.95;
+                   reflectedLight.directSpecular *= innerSpecKeep * 0.15;
+                   reflectedLight.indirectSpecular *= innerSpecKeep * 0.12;`
                 )
                 .replace(
                   "#include <emissivemap_fragment>",
@@ -1921,7 +2262,7 @@ export class AvatarController {
               this.skinAgeUniforms.push(uAge);
               this.skinMakeupUniforms.push(mkU);
               this.skinDetailUniforms.push(detU);
-              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v19";
+              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v20";
               m.onBeforeCompile = (shader) => {
                 shader.uniforms.uAge = uAge;
                 shader.uniforms.uWrinkleMap   = { value: this.wrinkleTex };
@@ -1951,50 +2292,33 @@ export class AvatarController {
                 const normalMapsPatched = THREE.ShaderChunk.normal_fragment_maps.replace(
                   "mapN.xy *= normalScale;",
                   `mapN.xy *= normalScale;
-                   // Multi-Scale Epidermal Relief (Meso Portrait Grain + Anatomical Pores + Fine Close-Up Micro-Lines!)
-                   // Sampling at 4.5x + 9.5x + 18.0x prevents GPU mipmapping from averaging pores into flat plastic!
-                   float cyNMask0 = dot(texture2D(uCyberMap, vNormalMapUv).rgb, uCyberWeights);
-                   float detMask = clamp(uSkinDetail, 0.0, 1.8) * (1.0 - clamp(cyNMask0, 0.0, 1.0));
-                   float axN = abs(vHeadPos.x);
-                   float frN = smoothstep(0.015, 0.068, vHeadPos.z);
-                   // Stronger visible pores on nose, inner cheeks, chin & glabella; finer velvety grain on temples/lids/neck
-                   float poreZoneN = clamp(
-                     0.42
-                     + 0.85 * exp(-0.5 * ((axN / 0.017) * (axN / 0.017) + ((vHeadPos.y + 0.008) / 0.022) * ((vHeadPos.y + 0.008) / 0.022))) * frN
-                     + 0.65 * exp(-0.5 * (((axN - 0.028) / 0.019) * ((axN - 0.028) / 0.019) + ((vHeadPos.y + 0.012) / 0.020) * ((vHeadPos.y + 0.012) / 0.020))) * frN
-                     + 0.55 * exp(-0.5 * ((axN / 0.022) * (axN / 0.022) + ((vHeadPos.y + 0.068) / 0.015) * ((vHeadPos.y + 0.068) / 0.015))) * frN,
-                     0.35, 1.35
-                   );
-                   // Exclude harsh skin pores from vermilion lips; add soft non-periodic velvety lip micro-texture (ZERO wavy stripes!)
-                   vec3 mkN = texture2D(uMakeupMap, vNormalMapUv).rgb;
-                   float lipN = mkN.r * step(0.50, vNormalMapUv.y);
-                   vec2 uvRot1 = vec2(vNormalMapUv.x * 0.80 - vNormalMapUv.y * 0.60, vNormalMapUv.x * 0.60 + vNormalMapUv.y * 0.80);
-                   vec2 uvRot2 = vec2(vNormalMapUv.x * 0.52 + vNormalMapUv.y * 0.85, -vNormalMapUv.x * 0.85 + vNormalMapUv.y * 0.52);
-                   // True physical microscopic dermal grain & pinpoint pores (8.5x + 17.5x -> velvety living skin, ZERO pebbled vinyl blisters!)
-                   vec3 poreMid  = texture2D(uMicroPoreMap, uvRot1 * 8.5 + vec2(0.37, 0.19)).xyz * 2.0 - 1.0;
-                   vec3 poreFine = texture2D(uMicroPoreMap, uvRot2 * 17.5 + vec2(0.11, 0.63)).xyz * 2.0 - 1.0;
-                   vec2 skinMicroN = (poreMid.xy * (0.24 * poreZoneN) + poreFine.xy * (0.20 * poreZoneN)) * (1.0 - lipN * 0.90);
-                   // Fine organic non-periodic lip micro-grain (replaces old wavy sinusoidal stripes!)
-                   vec3 lipGrainN = texture2D(uMicroPoreMap, vec2(vNormalMapUv.x * 11.0, vNormalMapUv.y * 4.5)).xyz * 2.0 - 1.0;
-                   skinMicroN.x += lipGrainN.x * lipN * 0.065;
-                   skinMicroN.y += lipGrainN.y * lipN * 0.035;
+                   // Reuse cached pore, makeup, scar & cyberware samples from map_fragment (ZERO duplicate texture taps!)
+                   float detMask = clamp(uSkinDetail, 0.0, 1.8) * (1.0 - clamp(gCyberMask, 0.0, 1.0));
+                   vec2 skinMicroN = (gPoreMid * (0.24 * gPoreZone) + gPoreFine * (0.20 * gPoreZone)) * (1.0 - gLipMask * 0.92);
+                   if (gLipMask > 0.01) {
+                     // Fine organic non-periodic lip micro-grain (sampled ONLY on lip pixels!)
+                     vec2 lipGrainN = texture2D(uMicroPoreMap, vec2(vNormalMapUv.x * 11.0, vNormalMapUv.y * 4.5)).xy * 2.0 - 1.0;
+                     skinMicroN.x += lipGrainN.x * gLipMask * 0.065;
+                     skinMicroN.y += lipGrainN.y * gLipMask * 0.035;
+                   }
                    mapN.xy += skinMicroN * detMask;
-                   gSkinPoreDepth *= (1.0 - lipN * 0.90);
-                   // Dynamic Expression Tension Wrinkles + Mature Age Wrinkles
-                   float tensMask = dot(texture2D(uTensionMap, vNormalMapUv).rgb, uTension);
+                   // Dynamic Expression Tension Wrinkles + Mature Age Wrinkles (uniform-guarded zero-cost skip when neutral!)
+                   float tensMask = 0.0;
+                   if (dot(uTension, vec3(1.0)) > 0.005) {
+                     tensMask = dot(texture2D(uTensionMap, vNormalMapUv).rgb, uTension);
+                   }
                    float totalWrinkle = max(uAge * 1.25, tensMask * 0.95);
                    if (totalWrinkle > 0.008) {
-                     vec3 wrN = texture2D(uWrinkleMap, vNormalMapUv).xyz * 2.0 - 1.0;
-                     mapN.xy += wrN.xy * totalWrinkle;
+                     vec2 wrN = texture2D(uWrinkleMap, vNormalMapUv).xy * 2.0 - 1.0;
+                     mapN.xy += wrN * totalWrinkle;
                    }
-                   float scNMask = dot(texture2D(uScarsMap, vNormalMapUv).rgb, uScarWeights);
-                   if (scNMask > 0.01 && uScarIntensity > 0.01) {
-                     vec3 scN = texture2D(uScarsNrmMap, vNormalMapUv).xyz * 2.0 - 1.0;
-                     mapN.xy += scN.xy * clamp(uScarIntensity * 1.35, 0.0, 1.5);
+                   if (gScarMask > 0.01 && uScarIntensity > 0.01) {
+                     vec2 scN = texture2D(uScarsNrmMap, vNormalMapUv).xy * 2.0 - 1.0;
+                     mapN.xy += scN * clamp(uScarIntensity * 1.35, 0.0, 1.5);
                    }
-                   if (cyNMask0 > 0.01) {
-                     vec3 cyN = texture2D(uCyberNrmMap, vNormalMapUv).xyz * 2.0 - 1.0;
-                     mapN.xy += cyN.xy * 1.45;
+                   if (gCyberMask > 0.01) {
+                     vec2 cyN = texture2D(uCyberNrmMap, vNormalMapUv).xy * 2.0 - 1.0;
+                     mapN.xy += cyN * 1.45;
                    }
                    mapN = normalize(mapN);`
                 );
@@ -2044,6 +2368,15 @@ export class AvatarController {
                      varying vec3 vHeadPos;
                      float gSkinPoreDepth;
                      float gSkinOilMottle;
+                     float gPoreZone;
+                     vec2  gPoreMid;
+                     vec2  gPoreFine;
+                     vec3  gMkMask;
+                     float gLipMask;
+                     float gScarMask;
+                     float gCyberMask;
+                     float gThinNose;
+                     float gTZone;
                      float skinHash3(vec3 p) {
                        p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
                        p *= 17.0;
@@ -2066,33 +2399,52 @@ export class AvatarController {
                     `#include <map_fragment>
                      gSkinPoreDepth = 0.0;
                      gSkinOilMottle = 0.0;
+                     gPoreZone = 0.42;
+                     gPoreMid = vec2(0.0);
+                     gPoreFine = vec2(0.0);
+                     gMkMask = vec3(0.0);
+                     gLipMask = 0.0;
+                     gScarMask = 0.0;
+                     gCyberMask = 0.0;
+                     gThinNose = 0.0;
+                     gTZone = 0.0;
                      #ifdef USE_MAP
-                       // 0. Smooth Organic Living Chromophores (Hemoglobin/Melanin) + Hardware-Mipmapped Pore Micro-Cavity!
+                       // Sample Makeup mask ONCE and derive lip mask early so facial pores never roughen/darken smooth lips!
+                       gMkMask  = texture2D(uMakeupMap, vMapUv).rgb;
+                       gLipMask = gMkMask.r * step(0.50, vMapUv.y);
+                       float mkLiner = gMkMask.r * step(vMapUv.y, 0.50);
+                       float mkBlush = gMkMask.g;
+                       float mkShad  = gMkMask.b;
+
+                       // 0. Smooth Organic Living Chromophores (Hemoglobin/Melanin) + Single-Pass Multi-Scale Pore Cache!
                        {
                          float detS = clamp(uSkinDetail, 0.0, 1.8);
+                         // 2-octave fast 3D noise (cuts per-pixel noise ALU by 50% while staying 100% seamless in 3D!)
                          float nMacro = skinNoise3(vHeadPos * 24.0) - 0.5;
                          float nMed   = skinNoise3(vHeadPos * 68.0 + vec3(4.1, 1.7, 2.9)) - 0.5;
-                         float nSoft  = skinNoise3(vHeadPos * 150.0 + vec3(9.3, 5.2, 3.7)) - 0.5;
-                         float mHemo  = (nMacro * 0.62 + nMed * 0.30 + nSoft * 0.08) * detS;
-                         float mMelan = ((skinNoise3(vHeadPos * 42.0 + vec3(12.3, 3.1, 7.4)) - 0.5) * 0.70 + nMed * 0.30) * detS;
+                         float mHemo  = (nMacro * 0.66 + nMed * 0.34) * detS;
+                         float mMelan = (nMacro * 0.45 - nMed * 0.55) * detS;
                          gSkinOilMottle = (nMacro * 0.60 + nMed * 0.40);
 
                          float axA = abs(vHeadPos.x);
-                         float frA = smoothstep(0.015, 0.065, vHeadPos.z);
-                         float poreZoneA = clamp(
-                           0.30
-                           + 0.75 * exp(-0.5 * ((axA / 0.017) * (axA / 0.017) + ((vHeadPos.y + 0.008) / 0.022) * ((vHeadPos.y + 0.008) / 0.022))) * frA
-                           + 0.55 * exp(-0.5 * (((axA - 0.028) / 0.019) * ((axA - 0.028) / 0.019) + ((vHeadPos.y + 0.012) / 0.020) * ((vHeadPos.y + 0.012) / 0.020))) * frA
-                           + 0.45 * exp(-0.5 * ((axA / 0.022) * (axA / 0.022) + ((vHeadPos.y + 0.068) / 0.015) * ((vHeadPos.y + 0.068) / 0.015))) * frA,
-                           0.25, 1.15
-                         );
-                         // Microscopic epidermal furrow & pinpoint pore cavity cue aligned with uMicroPoreMap!
-                         vec2 uvRotA = vec2(vMapUv.x * 0.80 - vMapUv.y * 0.60, vMapUv.x * 0.60 + vMapUv.y * 0.80);
-                         vec2 pMidAlb  = texture2D(uMicroPoreMap, uvRotA * 8.5 + vec2(0.37, 0.19)).xy * 2.0 - 1.0;
-                         vec2 pFineAlb = texture2D(uMicroPoreMap, vMapUv * 17.5 + vec2(0.11, 0.63)).xy * 2.0 - 1.0;
-                         gSkinPoreDepth = clamp((length(pMidAlb) * 0.72 + length(pFineAlb) * 0.68) * 1.10, 0.0, 1.0) * poreZoneA;
+                         float frA = smoothstep(0.015, 0.068, vHeadPos.z);
+                         float gNose = exp(-0.5 * ((axA / 0.017) * (axA / 0.017) + ((vHeadPos.y + 0.008) / 0.022) * ((vHeadPos.y + 0.008) / 0.022))) * frA;
+                         float gCheek = exp(-0.5 * (((axA - 0.028) / 0.019) * ((axA - 0.028) / 0.019) + ((vHeadPos.y + 0.012) / 0.020) * ((vHeadPos.y + 0.012) / 0.020))) * frA;
+                         float gChin = exp(-0.5 * ((axA / 0.022) * (axA / 0.022) + ((vHeadPos.y + 0.068) / 0.015) * ((vHeadPos.y + 0.068) / 0.015))) * frA;
+                         gPoreZone = clamp(0.42 + 0.85 * gNose + 0.65 * gCheek + 0.55 * gChin, 0.35, 1.35);
+                         gThinNose = gNose * smoothstep(0.066, 0.088, vHeadPos.z);
+                         float tFore = exp(-0.5 * ((axA / 0.028) * (axA / 0.028) + ((vHeadPos.y - 0.062) / 0.018) * ((vHeadPos.y - 0.062) / 0.018))) * frA;
+                         gTZone = clamp(gNose * 0.88 + 0.38 * tFore + 0.34 * gChin, 0.0, 1.0);
 
-                         // Rich organic living vascular (hemoglobin) + melanin chromophores (breaks flat synthetic doll beige!)
+                         // Sample uMicroPoreMap ONCE per scale & share directly with normal_fragment_maps!
+                         vec2 uvRot1 = vec2(vMapUv.x * 0.80 - vMapUv.y * 0.60, vMapUv.x * 0.60 + vMapUv.y * 0.80);
+                         vec2 uvRot2 = vec2(vMapUv.x * 0.52 + vMapUv.y * 0.85, -vMapUv.x * 0.85 + vMapUv.y * 0.52);
+                         gPoreMid  = texture2D(uMicroPoreMap, uvRot1 * 8.5 + vec2(0.37, 0.19)).xy * 2.0 - 1.0;
+                         gPoreFine = texture2D(uMicroPoreMap, uvRot2 * 17.5 + vec2(0.11, 0.63)).xy * 2.0 - 1.0;
+                         // Mask pores cleanly off vermilion lips BEFORE albedo darkening & roughness!
+                         gSkinPoreDepth = clamp((length(gPoreMid) * 0.72 + length(gPoreFine) * 0.68) * 1.10, 0.0, 1.0) * (gPoreZone * 0.85) * (1.0 - gLipMask * 0.92);
+
+                         // Rich organic living vascular (hemoglobin) + melanin chromophores
                          diffuseColor.rgb *= vec3(
                            1.0 + mHemo * 0.105 - mMelan * 0.052,
                            1.0 - mHemo * 0.044 - mMelan * 0.064,
@@ -2100,7 +2452,7 @@ export class AvatarController {
                          );
                          diffuseColor.rgb *= (1.0 - gSkinPoreDepth * 0.055 * detS);
 
-                         // Anatomical 3D Subdermal Color Zones + Cavity Ambient Occlusion!
+                         // Anatomical 3D Subdermal Color Zones + Chromatic Cavity Ambient Occlusion!
                          float alarCap = exp(-0.5 * (((axA - 0.011) / 0.008) * ((axA - 0.011) / 0.008) + ((vHeadPos.y + 0.012) / 0.007) * ((vHeadPos.y + 0.012) / 0.007))) * frA * detS;
                          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.88, 0.85), clamp(alarCap * 0.38, 0.0, 0.36));
                          float ueThin = exp(-0.5 * (((axA - 0.028) / 0.014) * ((axA - 0.028) / 0.014) + ((vHeadPos.y - 0.011) / 0.0055) * ((vHeadPos.y - 0.011) / 0.0055))) * frA * detS;
@@ -2129,20 +2481,16 @@ export class AvatarController {
                          diffuseColor.rgb *= aoRGB;
                        }
 
-                       // 1. Natural Skin Details: Freckles
-                       vec3 detM = texture2D(uDetailsMap, vMapUv).rgb;
-                       if (uFreckles > 0.01 && detM.r > 0.01) {
-                         vec3 frCol = diffuseColor.rgb * vec3(0.46, 0.30, 0.20);
-                         diffuseColor.rgb = mix(diffuseColor.rgb, frCol, clamp(detM.r * uFreckles * 0.72, 0.0, 0.78));
+                       // 1. Natural Skin Details: Freckles (uniform-guarded: 0 texture taps when freckles == 0!)
+                       if (uFreckles > 0.01) {
+                         float frM = texture2D(uDetailsMap, vMapUv).r;
+                         if (frM > 0.01) {
+                           vec3 frCol = diffuseColor.rgb * vec3(0.46, 0.30, 0.20);
+                           diffuseColor.rgb = mix(diffuseColor.rgb, frCol, clamp(frM * uFreckles * 0.72, 0.0, 0.78));
+                         }
                        }
 
                        // 2. Real-Time Makeup (Blush, Eyeshadow, Winged Eyeliner, Lipstick)
-                       vec3 mkMask   = texture2D(uMakeupMap, vMapUv).rgb;
-                       float mkLip   = mkMask.r * step(0.50, vMapUv.y);
-                       float mkLiner = mkMask.r * step(vMapUv.y, 0.50);
-                       float mkBlush = mkMask.g;
-                       float mkShad  = mkMask.b;
-                       // Living emotional capillary blood-flow flush on cheeks (smiles, laughs, winks, waking up!)
                        float mascSkin = clamp(uMasculine, 0.0, 1.0);
                        if (uDynamicFlush > 0.005 && mkBlush > 0.01) {
                          float flAmt = mix(0.42, 0.22, mascSkin);
@@ -2161,43 +2509,47 @@ export class AvatarController {
                          float lw = clamp(mkLiner * uLinerAmount * 0.96, 0.0, 0.96);
                          diffuseColor.rgb = mix(diffuseColor.rgb, uLinerColor, lw);
                        }
-                       if (mkLip > 0.01) {
-                         // Rich biological bare-lip hemoglobin depth (rose-petal on feminine, natural muted flesh-rose on masculine!)
+                       if (gLipMask > 0.01) {
                          float stomSh = exp(-0.5 * pow((vHeadPos.y + 0.0362) / 0.0020, 2.0));
                          float upperLipShade = smoothstep(-0.0365, -0.0310, vHeadPos.y) * 0.11;
-                         float lipGrainCol = (skinNoise3(vHeadPos * 260.0 + vec3(2.1, 7.3, 4.5)) - 0.5) * 0.06;
+                         float lipGrainCol = gPoreFine.x * 0.045;
                          vec3 bareLipTint = mix(vec3(0.94, 0.68, 0.70), vec3(0.96, 0.87, 0.86), mascSkin);
                          float bareLipW   = mix(0.82, 0.30, mascSkin);
                          vec3 bareRichLip = diffuseColor.rgb * bareLipTint * (1.0 + lipGrainCol - 0.16 * stomSh - upperLipShade);
-                         diffuseColor.rgb = mix(diffuseColor.rgb, bareRichLip, clamp(mkLip * bareLipW, 0.0, 0.85));
+                         diffuseColor.rgb = mix(diffuseColor.rgb, bareRichLip, clamp(gLipMask * bareLipW, 0.0, 0.85));
                          if (uLipAmount > 0.005) {
-                           float lipW = clamp(mkLip * uLipAmount * 0.82, 0.0, 0.88);
-                           // Translucent stain blend keeps soft natural lip depth & fullness visible!
+                           float lipW = clamp(gLipMask * uLipAmount * 0.82, 0.0, 0.88);
                            vec3 stainedLip = mix(uLipColor, uLipColor * (0.72 + 0.48 * dot(diffuseColor.rgb, vec3(0.4, 0.4, 0.2))), 0.42) * (1.0 + lipGrainCol * 0.6 - 0.12 * stomSh);
                            diffuseColor.rgb = mix(diffuseColor.rgb, stainedLip, lipW);
                          }
                        }
 
-                       // 3. Facial Tattoos (sub-epidermal ink blend)
-                       float tatM = clamp(dot(texture2D(uTattoosMap, vMapUv).rgb, uTattooWeights), 0.0, 1.0);
-                       if (tatM > 0.01 && uTattooOpacity > 0.01) {
-                         vec3 subSkinInk = mix(uTattooColor, diffuseColor.rgb * uTattooColor * 1.35, 0.25);
-                         diffuseColor.rgb = mix(diffuseColor.rgb, subSkinInk, clamp(tatM * uTattooOpacity * 0.90, 0.0, 0.92));
+                       // 3. Facial Tattoos (uniform-guarded: 0 taps when none!)
+                       if (dot(uTattooWeights, vec3(1.0)) > 0.005 && uTattooOpacity > 0.01) {
+                         float tatM = clamp(dot(texture2D(uTattoosMap, vMapUv).rgb, uTattooWeights), 0.0, 1.0);
+                         if (tatM > 0.01) {
+                           vec3 subSkinInk = mix(uTattooColor, diffuseColor.rgb * uTattooColor * 1.35, 0.25);
+                           diffuseColor.rgb = mix(diffuseColor.rgb, subSkinInk, clamp(tatM * uTattooOpacity * 0.90, 0.0, 0.92));
+                         }
                        }
 
-                       // 4. Facial Scars (healed pale-silvery tissue <-> fresh reddish-pink scar!)
-                       float scarM = clamp(dot(texture2D(uScarsMap, vMapUv).rgb, uScarWeights), 0.0, 1.0);
-                       if (scarM > 0.01 && uScarIntensity > 0.01) {
-                         vec3 healedCol = mix(diffuseColor.rgb * 1.18, vec3(0.76, 0.62, 0.56), 0.40);
-                         vec3 freshCol  = vec3(0.42, 0.11, 0.10);
-                         vec3 scarCol   = mix(healedCol, freshCol, uScarFreshness);
-                         diffuseColor.rgb = mix(diffuseColor.rgb, scarCol, clamp(scarM * uScarIntensity * 0.82, 0.0, 0.88));
+                       // 4. Facial Scars (uniform-guarded & cached in gScarMask: 0 taps when none!)
+                       if (dot(uScarWeights, vec3(1.0)) > 0.005 && uScarIntensity > 0.01) {
+                         gScarMask = clamp(dot(texture2D(uScarsMap, vMapUv).rgb, uScarWeights), 0.0, 1.0);
+                         if (gScarMask > 0.01) {
+                           vec3 healedCol = mix(diffuseColor.rgb * 1.18, vec3(0.76, 0.62, 0.56), 0.40);
+                           vec3 freshCol  = vec3(0.42, 0.11, 0.10);
+                           vec3 scarCol   = mix(healedCol, freshCol, uScarFreshness);
+                           diffuseColor.rgb = mix(diffuseColor.rgb, scarCol, clamp(gScarMask * uScarIntensity * 0.82, 0.0, 0.88));
+                         }
                        }
 
-                       // 5. Cyberpunk Metallic Cyberware Seams & Faceplate Trim
-                       float cyM = clamp(dot(texture2D(uCyberMap, vMapUv).rgb, uCyberWeights), 0.0, 1.0);
-                       if (cyM > 0.01) {
-                         diffuseColor.rgb = mix(diffuseColor.rgb, uCyberMetalColor, clamp(cyM * 0.94, 0.0, 0.96));
+                       // 5. Cyberpunk Metallic Cyberware Seams (uniform-guarded & cached in gCyberMask: 0 taps when none!)
+                       if (dot(uCyberWeights, vec3(1.0)) > 0.005) {
+                         gCyberMask = clamp(dot(texture2D(uCyberMap, vMapUv).rgb, uCyberWeights), 0.0, 1.0);
+                         if (gCyberMask > 0.01) {
+                           diffuseColor.rgb = mix(diffuseColor.rgb, uCyberMetalColor, clamp(gCyberMask * 0.94, 0.0, 0.96));
+                         }
                        }
 
                        // 6. Dynamic Aging Crevice AO
@@ -2212,41 +2564,28 @@ export class AvatarController {
                   .replace(
                     "#include <roughnessmap_fragment>",
                     `#include <roughnessmap_fragment>
-                     // Physically Velvety Matte-Satin Human Epidermis Roughness (0.66-0.84 base -> ZERO shiny plastic sheet!)
+                     // Physically Velvety Matte-Satin Human Epidermis Roughness (reuses cached gTZone, gMkMask, gScarMask, gCyberMask!)
                      {
-                       float axR = abs(vHeadPos.x);
-                       float frR = smoothstep(0.035, 0.074, vHeadPos.z);
-                       float tNose = exp(-0.5 * ((axR / 0.012) * (axR / 0.012) + ((vHeadPos.y + 0.006) / 0.018) * ((vHeadPos.y + 0.006) / 0.018))) * frR;
-                       float tFore = exp(-0.5 * ((axR / 0.028) * (axR / 0.028) + ((vHeadPos.y - 0.062) / 0.018) * ((vHeadPos.y - 0.062) / 0.018))) * frR;
-                       float tChin = exp(-0.5 * ((axR / 0.014) * (axR / 0.014) + ((vHeadPos.y + 0.068) / 0.011) * ((vHeadPos.y + 0.068) / 0.011))) * frR;
-                       float tZone = clamp(tNose * 0.90 + 0.38 * tFore + 0.34 * tChin, 0.0, 1.0);
                        float baseSkinR = clamp(roughnessFactor * 0.48 + 0.42, 0.66, 0.82);
-                       roughnessFactor = mix(baseSkinR, 0.54, tZone * 0.65);
-                       // Micro-roughness breakup across pores & dermal oil variation
+                       roughnessFactor = mix(baseSkinR, 0.54, gTZone * 0.65);
                        float detR = clamp(uSkinDetail, 0.0, 1.8);
                        roughnessFactor = clamp(roughnessFactor + (gSkinOilMottle * 0.10 + gSkinPoreDepth * 0.14) * detR, 0.52, 0.92);
                      }
                      #ifdef USE_MAP
-                       vec3 mkR = texture2D(uMakeupMap, vMapUv).rgb;
-                       float mkLipR  = mkR.r * step(0.50, vMapUv.y);
-                       float mkShadR = mkR.b;
-                       if (mkLipR > 0.03) {
-                         // Smooth organic hydrated satin lips (slightly more matte/natural on masculine skin!)
-                         float lipGrainR = (skinNoise3(vHeadPos * 260.0 + vec3(5.4, 1.8, 3.1)) - 0.5) * 0.05;
+                       if (gLipMask > 0.03) {
+                         float lipGrainR = gPoreFine.y * 0.035;
                          float bareLipR = mix(0.46, 0.56, clamp(uMasculine, 0.0, 1.0));
                          float baseLipRough = mix(bareLipR, 0.34, clamp(uLipAmount, 0.0, 1.0)) + lipGrainR;
-                         roughnessFactor = mix(roughnessFactor, clamp(baseLipRough, 0.30, 0.62), clamp(mkLipR * 0.90, 0.0, 0.90));
+                         roughnessFactor = mix(roughnessFactor, clamp(baseLipRough, 0.30, 0.62), clamp(gLipMask * 0.90, 0.0, 0.90));
                        }
-                       if (uShadowAmount > 0.01 && mkShadR > 0.05) {
-                         roughnessFactor = mix(roughnessFactor, 0.42, clamp(mkShadR * uShadowAmount * 0.55, 0.0, 0.55));
+                       if (uShadowAmount > 0.01 && gMkMask.b > 0.05) {
+                         roughnessFactor = mix(roughnessFactor, 0.42, clamp(gMkMask.b * uShadowAmount * 0.55, 0.0, 0.55));
                        }
-                       float scR = clamp(dot(texture2D(uScarsMap, vMapUv).rgb, uScarWeights), 0.0, 1.0);
-                       if (scR > 0.02 && uScarIntensity > 0.01) {
-                         roughnessFactor = mix(roughnessFactor, 0.36, clamp(scR * uScarIntensity * 0.72, 0.0, 0.75));
+                       if (gScarMask > 0.02 && uScarIntensity > 0.01) {
+                         roughnessFactor = mix(roughnessFactor, 0.36, clamp(gScarMask * uScarIntensity * 0.72, 0.0, 0.75));
                        }
-                       float cyR = clamp(dot(texture2D(uCyberMap, vMapUv).rgb, uCyberWeights), 0.0, 1.0);
-                       if (cyR > 0.02) {
-                         roughnessFactor = mix(roughnessFactor, 0.18, clamp(cyR * 0.95, 0.0, 0.95));
+                       if (gCyberMask > 0.02) {
+                         roughnessFactor = mix(roughnessFactor, 0.18, clamp(gCyberMask * 0.95, 0.0, 0.95));
                        }
                      #endif`
                   )
@@ -2254,16 +2593,15 @@ export class AvatarController {
                     "#include <metalnessmap_fragment>",
                     `#include <metalnessmap_fragment>
                      #ifdef USE_MAP
-                       float cyMet = clamp(dot(texture2D(uCyberMap, vMapUv).rgb, uCyberWeights), 0.0, 1.0);
-                       if (cyMet > 0.02) {
-                         metalnessFactor = mix(metalnessFactor, 0.92, clamp(cyMet * 0.96, 0.0, 0.96));
+                       if (gCyberMask > 0.02) {
+                         metalnessFactor = mix(metalnessFactor, 0.92, clamp(gCyberMask * 0.96, 0.0, 0.96));
                        }
                      #endif`
                   )
                   .replace(
                     "#include <lights_fragment_end>",
                     `#include <lights_fragment_end>
-                     // Physically-Based Pre-Integrated RGB Skin Subsurface Scattering (Energy-Conserving, ZERO Mouth/Front Backlight Glow!)
+                     // Physically-Based Pre-Integrated RGB Skin Subsurface Scattering + Dual-Lobe Epidermis Specular!
                      #if NUM_DIR_LIGHTS > 0
                      {
                        float skinWeight = (1.0 - metalnessFactor) * clamp(uSSS, 0.0, 1.5);
@@ -2272,19 +2610,18 @@ export class AvatarController {
                          vec3 N_sss = normalize(mix(normal, skinGeoN, 0.74));
                          vec3 V = geometryViewDir;
 
-                         // 2. Subtle Anatomical Thinness (nose wings & eyelids ONLY — NEVER glowing around solid mouth/jaw!)
+                         // 2. Subtle Anatomical Thinness (nose wings & eyelids ONLY — reuses cached gThinNose!)
                          float axH = abs(vHeadPos.x);
                          float frontH = smoothstep(0.025, 0.068, vHeadPos.z);
-                         float nx = axH / 0.015; float ny = (vHeadPos.y + 0.008) / 0.012;
-                         float thinNose  = exp(-0.5 * (nx * nx + ny * ny)) * smoothstep(0.066, 0.088, vHeadPos.z);
                          float ex = (axH - 0.030) / 0.014; float ey = (vHeadPos.y - 0.023) / 0.009;
-                         float thinLids  = exp(-0.5 * (ex * ex + ey * ey)) * frontH;
-                         float thinness  = clamp(0.18 + 0.36 * thinNose + 0.22 * thinLids, 0.18, 0.65);
+                         float thinLids = exp(-0.5 * (ex * ex + ey * ey)) * frontH;
+                         float thinness = clamp(0.18 + 0.36 * gThinNose + 0.22 * thinLids, 0.18, 0.65);
 
                          // Calibrate subtle oxygenated hemoglobin scatter hue cleanly across fair -> deep skin tones
                          float skinLum = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 0.04);
-                         vec3 sssAlbedo = mix(diffuseColor.rgb, vec3(0.92, 0.26, 0.12) * sqrt(skinLum), 0.48);
-                         vec3 sssDeep   = vec3(0.86, 0.20, 0.09) * (0.25 + 0.75 * sqrt(skinLum));
+                         float sqrtLum = sqrt(skinLum);
+                         vec3 sssAlbedo = mix(diffuseColor.rgb, vec3(0.92, 0.26, 0.12) * sqrtLum, 0.48);
+                         vec3 sssDeep   = vec3(0.86, 0.20, 0.09) * (0.25 + 0.75 * sqrtLum);
 
                          // 3. Pre-Integrated Soft Chromatic Subsurface Wrap (turns harsh plastic Lambert falloff into soft living flesh!)
                          vec3 sssAccum = vec3(0.0);
@@ -2310,26 +2647,35 @@ export class AvatarController {
                          }
                          #endif
 
-                         // Soften harsh Lambert shadow terminator gently while adding living chromatic dermal scatter
                          reflectedLight.directDiffuse = reflectedLight.directDiffuse * mix(1.0, 0.84, clamp(skinWeight * 0.65, 0.0, 0.72))
                            + sssAccum * skinWeight;
 
-                         // 4. Velvety Living Skin Optics: Soft Grazing Vellus Peach-Fuzz + Restrained Natural Specular (ZERO plastic glare!)
+                         // 4. Velvety Living Skin Optics: Vellus Peach-Fuzz + Dual-Lobe Lipid Specular + Studio Rim Kiss!
                          vec3 L_key = directionalLights[0].direction;
                          vec3 C_key = directionalLights[0].color;
                          float ndv = clamp(dot(normal, V), 0.0, 0.9999);
-                         // Soft warm vellus hair (peach-fuzz) softens cheek & jaw silhouettes like real photography!
-                         float peachFuzz = pow(1.0 - ndv, 3.0) * (0.28 + 0.72 * clamp((dot(N_sss, L_key) + 0.48) / 1.48, 0.0, 1.0));
+                         float fres3 = pow(1.0 - ndv, 3.0);
+                         float peachFuzz = fres3 * (0.28 + 0.72 * clamp((dot(N_sss, L_key) + 0.48) / 1.48, 0.0, 1.0));
                          reflectedLight.directDiffuse += C_key * RECIPROCAL_PI * diffuseColor.rgb * vec3(1.05, 0.96, 0.92) * (peachFuzz * 0.17 * (1.0 - metalnessFactor));
 
-                         // Restrain CG directional GGX plastic highlight cleanly; keep only whisper-subtle organic lipid satin!
+                         #if NUM_DIR_LIGHTS > 3
+                         {
+                           float rimVellus = fres3 * smoothstep(-0.20, 0.75, dot(N_sss, directionalLights[3].direction));
+                           reflectedLight.directDiffuse += directionalLights[3].color * RECIPROCAL_PI * diffuseColor.rgb * vec3(1.04, 0.96, 0.93) * (rimVellus * 0.14 * (1.0 - metalnessFactor));
+                         }
+                         #endif
+
+                         // Dual-lobe human epidermis specular: broad velvety sheen + subtle tight T-zone & lip lipid glint!
                          float detSpec = clamp(uSkinDetail, 0.0, 1.6);
                          float poreSpecBreak = clamp(1.0 - gSkinPoreDepth * 0.50 * detSpec, 0.42, 1.0);
                          vec3 H_lip = normalize(L_key + V);
                          float ndl_k = max(dot(normal, L_key), 0.0);
-                         float softSatin = pow(max(dot(normal, H_lip), 0.0), 22.0) * ndl_k * poreSpecBreak * (0.50 + 0.50 * clamp(0.5 - gSkinOilMottle, 0.0, 1.0));
+                         float ndh_k = max(dot(normal, H_lip), 0.0);
+                         float oilMod = 0.50 + 0.50 * clamp(0.5 - gSkinOilMottle, 0.0, 1.0);
+                         float broadSatin = pow(ndh_k, 18.0) * (0.020 + 0.018 * gTZone);
+                         float tightLipid = pow(ndh_k, 84.0) * (0.016 * gTZone + 0.036 * gThinNose + 0.042 * gLipMask * (0.4 + 0.6 * uLipAmount));
                          reflectedLight.directSpecular = reflectedLight.directSpecular * (poreSpecBreak * 0.46)
-                           + C_key * RECIPROCAL_PI * (softSatin * (0.022 + 0.028 * thinNose) * (1.0 - metalnessFactor));
+                           + C_key * RECIPROCAL_PI * ((broadSatin + tightLipid) * ndl_k * poreSpecBreak * oilMod * (1.0 - metalnessFactor));
                          reflectedLight.indirectSpecular *= poreSpecBreak * 0.36;
                          reflectedLight.directDiffuse *= (1.0 - gSkinPoreDepth * 0.042 * detSpec);
                        }
@@ -2340,11 +2686,8 @@ export class AvatarController {
                     "#include <emissivemap_fragment>",
                     `#include <emissivemap_fragment>
                      #ifdef USE_MAP
-                       if (uCyberGlowStrength > 0.01) {
-                         float cyEm = clamp(dot(texture2D(uCyberMap, vMapUv).rgb, uCyberWeights), 0.0, 1.0);
-                         if (cyEm > 0.05) {
-                           totalEmissiveRadiance += uCyberGlowColor * pow(cyEm, 1.4) * uCyberGlowStrength * 0.85;
-                         }
+                       if (uCyberGlowStrength > 0.01 && gCyberMask > 0.05) {
+                         totalEmissiveRadiance += uCyberGlowColor * pow(gCyberMask, 1.4) * uCyberGlowStrength * 0.85;
                        }
                        // Subtle, refined World-Space Contour Shimmer during Randomize / Archetype transitions!
                        if (uScanIntensity > 0.005) {
@@ -2481,11 +2824,62 @@ export class AvatarController {
     if (newState !== "idle") this.notifyActivity();
     if (newState === "listening") {
       this.nodTimer = 0.8;
+    } else {
+      this.userSpeaking.active = false;
     }
     if (newState !== "speaking") {
       this.isSpeaking = false;
       this.visemeQueue = [];
+      if (this.idleLife.fromSpeech) {
+        this.idleLife.fromSpeech = false;
+      }
     }
+  }
+
+  /**
+   * Drive natural attentive "Focus" expression & organic comprehension nods while the user is speaking!
+   */
+  setUserSpeaking(active, interimText = "") {
+    const t = this.clock ? this.clock.elapsedTime : 0;
+    const us = this.userSpeaking;
+    const wasActive = us.active;
+    us.active = Boolean(active);
+    if (us.active) {
+      this.notifyActivity();
+      if (!wasActive) {
+        us.tiltDir = Math.random() < 0.5 ? 1 : -1;
+        us.nextNodAt = t + 1.2 + Math.random() * 0.9;
+      }
+      us.lastBurstAt = t;
+      // Trigger a subtle attentive comprehension nod periodically as the user speaks new phrases
+      if (interimText && t >= us.nextNodAt) {
+        us.nodPulse = 1.0;
+        us.nextNodAt = t + 2.0 + Math.random() * 1.4;
+      }
+    }
+  }
+
+  /**
+   * Apply explicit LLM-emitted expression/gesture cues synchronized to a spoken phrase!
+   * Supports any combination of moods (smile, wink, laugh, curious...) and conversational gestures (nod, shake, sigh...).
+   */
+  applyExpressionCues(cues, { duringSpeech = true } = {}) {
+    if (!Array.isArray(cues) || cues.length === 0) return false;
+    let applied = false;
+    for (const cue of cues) {
+      if (!cue || !cue.type) continue;
+      if (cue.type === "mood" && cue.value) {
+        this.setMood(cue.value);
+        applied = true;
+      } else if (cue.type === "gesture" && cue.value) {
+        this.triggerGesture(cue.value, { withSound: !duringSpeech, duringSpeech });
+        applied = true;
+      } else if (cue.type === "blink") {
+        this.triggerBlink();
+        applied = true;
+      }
+    }
+    return applied;
   }
 
   setMood(mood) {
@@ -2588,6 +2982,7 @@ export class AvatarController {
     const browCol = col.clone().multiplyScalar(browFactor);
     const beardCol = col.clone().multiplyScalar(colorKey === "blonde" ? 0.72 : 0.78);
     this.animTargets.hairColor.copy(col);
+    this.animTargets.beardColor.copy(beardCol);
     this.animTargets.scalpColor.copy(rootCol);
     this.animTargets.browColor.copy(browCol);
     if (instant) {
@@ -2843,7 +3238,7 @@ export class AvatarController {
       }
       if (this.scanParticles && this.scanParticleGeo) {
         this.scanParticles.visible = true;
-        this.scanParticleMat.color.copy(fx.scanColor).lerp(new THREE.Color(0xffffff), 0.45);
+        this.scanParticleMat.color.copy(fx.scanColor).lerp(this._tmp.whiteCol, 0.45);
         this.scanParticleMat.opacity = env * 0.30 * pulseScale;
         const posAttr = this.scanParticleGeo.attributes.position;
         for (let i = 0; i < this.scanParticleSeeds.length; i++) {
@@ -2891,7 +3286,7 @@ export class AvatarController {
     // 2. Smoothly lerp Skin, Hair, Beard, Scalp & Eyebrow colors + 3D Hair Geometry Sculpt!
     for (const m of this.skinMaterials)  m.color.lerp(t.skinColor, k);
     for (const m of this.hairMaterials)  m.color.lerp(t.hairColor, k);
-    for (const m of this.beardMaterials) m.color.lerp(t.hairColor, k);
+    for (const m of this.beardMaterials) m.color.lerp(t.beardColor, k);
     for (const m of this.scalpMaterials) m.color.lerp(t.scalpColor, k);
     for (const m of this.browMaterials)  m.color.lerp(t.browColor, k);
     for (const u of this.hairPhysicsUniforms) {
@@ -3179,6 +3574,48 @@ export class AvatarController {
     this.speakingEnergy = Math.max(this.speakingEnergy, 0.85);
   }
 
+  /**
+   * Schedule exactly timed visemes from forced alignment of the audio that is about to play.
+   * @param timeline    [{ viseme, start, end, strength }] in seconds from the start of the audio
+   * @param audioDelay  seconds until the audio is actually audible (output latency)
+   */
+  speakVisemeTimeline(timeline, audioDelay = 0) {
+    // clock.elapsedTime is only as fresh as the last rendered frame: add the time since then
+    const now = this.clock.elapsedTime + Math.max(0, performance.now() - this.clock.oldTime) / 1000;
+    this.visemeQueue = this.visemeQueue.filter((it) => it.endTime > now && it.startTime <= now);
+    // Lead the sound by the articulation spring's lag, so each shape peaks on its sound
+    const t0 = now + audioDelay - 0.05;
+    const centre = (it) => (it.start + it.end) * 0.5;
+    for (let i = 0; i < timeline.length; i++) {
+      const it = timeline[i];
+      const dur = it.end - it.start;
+      // Long sounds hold their shape: overlapping Hann bells at 50% overlap sum to a flat plateau
+      const parts = Math.max(1, Math.round(dur / 0.09));
+      const spacing = dur / parts;
+      let half = spacing;
+      if (parts === 1) {
+        // Short sound: one bell reaching its neighbours' centres, so adjacent sounds cross-fade
+        const prev = i > 0 ? centre(timeline[i - 1]) : centre(it) - 0.12;
+        const next = i < timeline.length - 1 ? centre(timeline[i + 1]) : centre(it) + 0.12;
+        half = Math.min(0.14, Math.max(0.06, (next - prev) * 0.5));
+        // Lip closures stay tight around the closure itself so the vowels on either side can still open
+        if (it.viseme === "viseme_PP") half = Math.min(0.1, Math.max(0.06, dur * 0.5 + 0.045));
+      }
+      for (let p = 0; p < parts; p++) {
+        const mid = t0 + it.start + spacing * (p + 0.5);
+        this.visemeQueue.push({
+          viseme: it.viseme,
+          startTime: mid - half,
+          endTime: mid + half,
+          strength: it.strength,
+          exact: true,
+        });
+      }
+    }
+    this.isSpeaking = true;
+    this.speakingEnergy = Math.max(this.speakingEnergy, 0.85);
+  }
+
   stopSpeaking() {
     this.isSpeaking = false;
     this.visemeQueue = [];
@@ -3214,32 +3651,49 @@ export class AvatarController {
 
   _updateMorphSmooth(targets, dt, speed = 12) {
     const safeDt = Math.min(dt, 0.04);
-    const allKeys = new Set([...Object.keys(this.currentWeights), ...Object.keys(targets)]);
-    for (const key of allKeys) {
-      if (key.startsWith("morph_")) continue; // Appearance morphs set directly!
+    const cw = this.currentWeights;
+    const mv = this.morphVel;
+    const isSpeakingNonVision = this.isSpeaking && !(this.visionTracking.active && this.visionTracking.faceDetected);
+
+    // Ensure every new target key exists in currentWeights without allocating a Set + spread arrays every frame
+    for (const key in targets) {
+      if (!(key in cw)) cw[key] = 0;
+    }
+
+    for (const key in cw) {
+      if (key.charCodeAt(0) === 109 && key.startsWith("morph_")) continue; // Appearance morphs set directly!
       const tgt = targets[key] ?? 0;
-      const cur = this.currentWeights[key] ?? 0;
+      const cur = cw[key];
+      // Fast-path skip settled zero morphs (zero per-frame mesh writes!)
+      if (cur === 0 && tgt === 0) continue;
+
       const isSpeechMouth = key.startsWith("viseme_") || key === "jawOpen" || key.startsWith("mouth");
-      if (isSpeechMouth && this.isSpeaking && !(this.visionTracking.active && this.visionTracking.faceDetected)) {
+      let next;
+      if (isSpeechMouth && isSpeakingNonVision) {
         // Critically-damped smooth spring for silky, natural-inertia speech articulation (ZERO jagged jerks!)
-        const omega = tgt > cur ? 15.5 : 11.5;
-        const vel = this.morphVel[key] ?? 0;
+        // Audio-aligned visemes are already smooth bells with true timing: a stiffer spring keeps each
+        // closure and opening distinct instead of smearing neighbouring sounds together
+        const omega = (tgt > cur ? 15.5 : 11.5) * (this._exactSpeech ? 2.6 : 1.0);
+        const vel = mv[key] ?? 0;
         const f = 1.0 + 2.0 * safeDt * omega;
         const oo = omega * omega;
         const hoo = safeDt * oo;
         const hhoo = safeDt * hoo;
         const detInv = 1.0 / (f + hhoo);
-        const next = (f * cur + safeDt * vel + hhoo * tgt) * detInv;
-        this.morphVel[key] = (vel + hoo * (tgt - cur)) * detInv;
-        this.currentWeights[key] = Math.abs(next) < 0.001 && Math.abs(tgt) < 0.001 ? 0 : next;
+        next = (f * cur + safeDt * vel + hhoo * tgt) * detInv;
+        mv[key] = (vel + hoo * (tgt - cur)) * detInv;
+        next = Math.abs(next) < 0.001 && Math.abs(tgt) < 0.001 ? 0 : next;
       } else {
         const rate = (tgt < cur && isSpeechMouth) ? Math.min(speed, 10.5) : speed;
         const alpha = 1 - Math.exp(-rate * safeDt);
-        const next = cur + (tgt - cur) * alpha;
-        this.morphVel[key] = (next - cur) / Math.max(safeDt, 1e-4) * 0.25;
-        this.currentWeights[key] = Math.abs(next) < 0.001 ? 0 : next;
+        next = cur + (tgt - cur) * alpha;
+        mv[key] = (next - cur) / Math.max(safeDt, 1e-4) * 0.25;
+        next = Math.abs(next) < 0.001 ? 0 : next;
       }
-      this._setMorphImmediate(key, this.currentWeights[key]);
+      if (next !== cur) {
+        cw[key] = next;
+        this._setMorphImmediate(key, next);
+      }
     }
   }
 
@@ -3283,13 +3737,18 @@ export class AvatarController {
     sl.suppressPointer = false;
 
     // If user is talking, listening, thinking, or previewing a mood, wake up cleanly!
+    // Exception: allow explicitly LLM-triggered conversational gestures (fromSpeech) to finish cleanly during speech!
     if (this.state !== "idle" || this.mood !== "neutral" || this.isSpeaking) {
-      il.active = null;
+      const keepSpeechGesture = Boolean(il.active && il.fromSpeech);
+      if (!keepSpeechGesture) {
+        il.active = null;
+        il.fromSpeech = false;
+      }
       if (sl.phase === "drowsy" || sl.phase === "sleeping") {
         sl.phase = "waking";
         sl.timer = 0;
       }
-      if (sl.phase !== "waking") return;
+      if (sl.phase !== "waking" && !keepSpeechGesture) return;
     }
 
     // --- Sleep / Drowsy / Wake-Up Lifecycle ---
@@ -3747,6 +4206,7 @@ export class AvatarController {
 
     if (p >= 1) {
       il.active = null;
+      il.fromSpeech = false;
       il.nextAt = t + 2.2 + Math.random() * 3.0;
     }
   }
@@ -3788,13 +4248,18 @@ export class AvatarController {
     const isVision = this.visionTracking.active && this.visionTracking.faceDetected;
     const isScare = this.idleLife.active === "scare";
     const boneSpeed = isVision ? 14.0 : (isScare ? 13.5 : 5.8);
+    const slerpK = 1 - Math.exp(-boneSpeed * dt);
+    const tmpQ1 = this._tmp.q1;
+    const tmpQ2 = this._tmp.q2;
+    const tmpE1 = this._tmp.e1;
     const setBoneEuler = (name, rx, ry, rz) => {
       const bone = this.bones[name];
       const rest = this.boneRest[name];
       if (!bone || !rest) return;
-      const qDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, "XYZ"));
-      const qTarget = rest.clone().multiply(qDelta);
-      bone.quaternion.slerp(qTarget, 1 - Math.exp(-boneSpeed * dt));
+      tmpE1.set(rx, ry, rz, "XYZ");
+      tmpQ1.setFromEuler(tmpE1);
+      tmpQ2.copy(rest).multiply(tmpQ1);
+      bone.quaternion.slerp(tmpQ2, slerpK);
     };
 
     const il = this.idleLife;
@@ -3839,14 +4304,28 @@ export class AvatarController {
       this.saccade.nextAt = t + 0.8 + Math.random() * 2.2;
     }
 
+    // Smoothly track user-speaking attentive Focus blend & comprehension micro-nod pulse!
+    const us = this.userSpeaking;
+    const focusTarget = (us.active || this.mood === "focus") ? 1.0 : (this.state === "listening" ? 0.55 : 0.0);
+    us.blend += (focusTarget - us.blend) * (1 - Math.exp(-5.5 * dt));
+    if (us.nodPulse > 0.001) {
+      us.nodPulse = Math.max(0, us.nodPulse - dt * 1.65);
+    }
+    const focusLock = THREE.MathUtils.clamp(us.blend, 0, 1);
+
     // Lively natural head posture (organic drift + pointer attention + autonomous idle/yawn/sleep life!)
-    let headPitch = (breath * 0.022 + Math.sin(t * 0.48) * 0.036 + Math.sin(t * 0.23 + 0.7) * 0.022 - this.pointer.y * 0.08) * ptrMul + il.headPitch;
-    let headYaw   = (Math.sin(t * 0.34) * 0.068 + Math.sin(t * 0.19 + 1.4) * 0.042 + this.pointer.x * 0.16) * ptrMul + il.headYaw;
-    let headRoll  = (Math.sin(t * 0.41 + 1.1) * 0.048 + Math.cos(t * 0.21) * 0.024) * ptrMul + il.headRoll;
+    const driftMul = ptrMul * (1.0 - focusLock * 0.68);
+    let headPitch = (breath * 0.022 + Math.sin(t * 0.48) * 0.036 + Math.sin(t * 0.23 + 0.7) * 0.022 - this.pointer.y * 0.08) * driftMul + il.headPitch;
+    let headYaw   = (Math.sin(t * 0.34) * 0.068 + Math.sin(t * 0.19 + 1.4) * 0.042 + this.pointer.x * 0.16) * driftMul + il.headYaw;
+    let headRoll  = (Math.sin(t * 0.41 + 1.1) * 0.048 + Math.cos(t * 0.21) * 0.024) * driftMul + il.headRoll;
 
     if (this.state === "listening") {
-      headPitch += -0.025 + Math.sin(t * 2.4) * (this.nodTimer > 0 ? 0.045 : 0.014);
-      headRoll += 0.045;
+      // Attentive Focus posture: gentle chin-forward listening poise + organic comprehension micro-nods!
+      const compNod = Math.sin(us.nodPulse * Math.PI) * 0.075;
+      const subtleNod = Math.sin(t * 2.4) * (this.nodTimer > 0 ? 0.038 : 0.010);
+      headPitch += (0.032 * focusLock - 0.015 * (1 - focusLock)) + compNod + subtleNod;
+      headRoll  += (0.052 * us.tiltDir) * (0.65 + 0.35 * focusLock);
+      headYaw   += (-0.022 * us.tiltDir) * focusLock;
       this.nodTimer = Math.max(0, this.nodTimer - dt);
     } else if (this.state === "thinking") {
       headPitch += -0.055;
@@ -3912,6 +4391,10 @@ export class AvatarController {
       headPitch += -0.04;
     } else if (this.mood === "surprised") {
       headPitch += -0.06;
+    } else if (this.mood === "focus") {
+      headPitch += 0.038;
+      headRoll  += 0.055;
+      headYaw   += -0.022;
     }
 
     // Graceful reveal head flourish during Randomize / Archetype transitions!
@@ -3928,15 +4411,18 @@ export class AvatarController {
     setBoneEuler("Neck", headPitch * 0.42, headYaw * 0.45, headRoll * 0.40);
     setBoneEuler("Head", headPitch * 0.58, headYaw * 0.55, headRoll * 0.60);
 
-    // Eye gaze tracking (follows pointer + saccades + autonomous idle glances + mood glance; dead-locked on camera during scare!)
-    let eyeYaw = isScare ? 0 : THREE.MathUtils.clamp(this.pointer.x * 0.18 + this.saccade.x + il.eyeYaw + moodEyeYaw, -0.30, 0.30);
-    let eyePitch = isScare ? il.eyePitch : THREE.MathUtils.clamp(-this.pointer.y * 0.12 + this.saccade.y + il.eyePitch + moodEyePitch, -0.22, 0.22);
+    // Eye gaze tracking: lock steady engaged eye contact onto viewer during user-speaking Focus!
+    const gazeDrift = 1.0 - focusLock * 0.82;
+    let eyeYaw = isScare ? 0 : THREE.MathUtils.clamp((this.pointer.x * 0.18 + this.saccade.x) * gazeDrift + il.eyeYaw + moodEyeYaw, -0.30, 0.30);
+    let eyePitch = isScare ? il.eyePitch : THREE.MathUtils.clamp((-this.pointer.y * 0.12 + this.saccade.y) * gazeDrift + il.eyePitch + moodEyePitch - 0.022 * focusLock, -0.22, 0.22);
     if (this.state === "thinking") {
       eyeYaw = 0.17;
       eyePitch = -0.12;
     }
     setBoneEuler("Eye_L", eyePitch, eyeYaw, 0);
     setBoneEuler("Eye_R", eyePitch, eyeYaw, 0);
+    this.activeEyeYaw = eyeYaw;
+    this.activeEyePitch = eyePitch;
     // Subtle playful articulated tongue tip wiggle during tongueOut gesture!
     const tWig = (il.active === "tongueOut" && il.tongueWiggle) ? il.tongueWiggle : 0;
     setBoneEuler("Tongue_02", 0, tWig * 0.45, 0);
@@ -3954,8 +4440,8 @@ export class AvatarController {
       targetPupil += 0.24; // cold feral pinpoint pupil constriction!
     } else if (this.mood === "surprised" || this.mood === "kiss" || this.mood === "happy" || this.mood === "laugh") {
       targetPupil -= 0.11; // UV shrink inside iris expands pupil smoothly!
-    } else if (this.mood === "curious" || this.state === "listening") {
-      targetPupil -= 0.06;
+    } else if (this.mood === "curious" || this.mood === "focus" || this.state === "listening" || this.userSpeaking.active) {
+      targetPupil -= this.userSpeaking.active ? 0.09 : 0.06;
     } else if (this.mood === "angry" || this.mood === "skeptical") {
       targetPupil += 0.09; // UV stretch contracts pupil slightly!
     }
@@ -3966,23 +4452,25 @@ export class AvatarController {
     const hp = this.hairPhysics;
     if (!hp.initialized || !this.bones.Head || !hp.headRestInv || this.hairPhysicsUniforms.length === 0) return;
 
-    // Refresh Head world transform right after skeletal life update
+    // Refresh Head world transform right after skeletal life update (zero-GC scratch math!)
     this.bones.Head.updateWorldMatrix(true, false);
-    const qWorld = new THREE.Quaternion();
+    const tmp = this._tmp;
+    const qWorld = tmp.q1;
     this.bones.Head.getWorldQuaternion(qWorld);
 
     // Rotation delta of Head relative to bind/rest pose in world Y-up space
-    const qDelta = qWorld.clone().multiply(hp.headRestInv);
+    const qDelta = tmp.q2.copy(qWorld).multiply(hp.headRestInv);
 
     // 1. Exact world gravity vector (0, -1, 0) transformed into head-local bind space
-    const gLocal = new THREE.Vector3(0, -1, 0).applyQuaternion(qDelta.clone().invert());
-    const gravDelta = new THREE.Vector3(gLocal.x, gLocal.y + 1.0, gLocal.z);
+    const qDeltaInv = tmp.q3.copy(qDelta).invert();
+    const gLocal = tmp.v1.set(0, -1, 0).applyQuaternion(qDeltaInv);
+    const gravDelta = tmp.v2.set(gLocal.x, gLocal.y + 1.0, gLocal.z);
 
     // 2. Exact 3D angular velocity (-omega) in head-local space for follow-through inertia
-    const qStep = hp.qPrev.clone().invert().multiply(qDelta);
+    const qStep = tmp.q4.copy(hp.qPrev).invert().multiply(qDelta);
     if (qStep.w < 0) qStep.set(-qStep.x, -qStep.y, -qStep.z, -qStep.w);
     const sinHalf = Math.sqrt(Math.max(0, 1.0 - qStep.w * qStep.w));
-    const negOmega = new THREE.Vector3();
+    const negOmega = tmp.v3.set(0, 0, 0);
     if (sinHalf > 1e-5 && dt > 1e-4) {
       const angle = 2.0 * Math.atan2(sinHalf, qStep.w);
       const speed = Math.min(angle / dt, 4.5);
@@ -3991,36 +4479,32 @@ export class AvatarController {
     hp.qPrev.copy(qDelta);
 
     // 3. Coupled 3-Tier Multi-Zone Chain Solver (Left / Right / Back x upper / mid / tip!)
-    //    Physical 22cm pendulum arm + lively silk spring-damper so hair visibly drapes, swings & bounces!
     const stepDt = Math.min(dt, 0.025);
-    const zoneSpecs = [
-      { key: "L", anchor: new THREE.Vector3( 0.095, -0.065,  0.010), stiffnessMul: 1.00 },
-      { key: "R", anchor: new THREE.Vector3(-0.095, -0.065,  0.010), stiffnessMul: 0.94 },
-      { key: "B", anchor: new THREE.Vector3( 0.000, -0.075, -0.105), stiffnessMul: 0.86 },
-    ];
-    // Weighty, natural silk damping: clearly responds to tilts & turns, settles calmly without wobble!
+    const zoneSpecs = this._hairZoneSpecs;
     const tierK = [54.0, 36.0, 24.0];
     const tierC = [6.4,  5.2,  4.2];
     const tierGravAmp = [0.040, 0.095, 0.165];
     const tierLagAmp  = [0.28,  0.58,  0.95];
+    const inertia = tmp.v4;
+    const target = tmp.v5;
+    const acc = tmp.v6;
 
-    for (const z of zoneSpecs) {
+    for (let zi = 0; zi < zoneSpecs.length; zi++) {
+      const z = zoneSpecs[zi];
       const ch = hp.zones[z.key];
-      const inertia = new THREE.Vector3().crossVectors(negOmega, z.anchor);
+      inertia.crossVectors(negOmega, z.anchor);
       for (let i = 0; i < 3; i++) {
-        const parentFollow = i === 0 ? new THREE.Vector3() : ch.pos[i - 1].clone().multiplyScalar(0.50);
-        const target = gravDelta.clone().multiplyScalar(tierGravAmp[i])
-          .addScaledVector(inertia, tierLagAmp[i])
-          .add(parentFollow);
+        target.copy(gravDelta).multiplyScalar(tierGravAmp[i]).addScaledVector(inertia, tierLagAmp[i]);
+        if (i > 0) target.addScaledVector(ch.pos[i - 1], 0.50);
 
         const kS = tierK[i] * z.stiffnessMul;
         const cD = tierC[i];
-        const acc = target.sub(ch.pos[i]).multiplyScalar(kS).addScaledVector(ch.vel[i], -cD);
+        acc.copy(target).sub(ch.pos[i]).multiplyScalar(kS).addScaledVector(ch.vel[i], -cD);
         ch.vel[i].addScaledVector(acc, stepDt);
         ch.pos[i].addScaledVector(ch.vel[i], stepDt);
 
         const maxLen = 0.032 + i * 0.034;
-        if (ch.pos[i].length() > maxLen) ch.pos[i].setLength(maxLen);
+        if (ch.pos[i].lengthSq() > maxLen * maxLen) ch.pos[i].setLength(maxLen);
       }
     }
 
@@ -4038,6 +4522,17 @@ export class AvatarController {
 
   _animate() {
     requestAnimationFrame(() => this._animate());
+    // Skip GPU/CPU work completely when browser tab is hidden (saves 100% GPU & battery!)
+    if (this._tabHidden) return;
+    const now = performance.now();
+    // In-browser speech synthesis shares the GPU. Its load must not drag the resolution down, and while
+    // nothing is audible yet, rendering every other frame roughly halves the wait for the first audio.
+    this.resGovernor.paused = this._synthBusy;
+    if (this._synthWaiting && now - this._synthWaitingSince < 6000) {
+      this._skipFrame = !this._skipFrame;
+      if (this._skipFrame) return;
+    }
+    if (this.resGovernor.update(now) !== null) this._onResize();
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
 
@@ -4247,6 +4742,19 @@ export class AvatarController {
       targets.eyeWideLeft = 0.16;
       targets.eyeWideRight = 0.16;
       targets.browInnerUp = 0.16;
+    } else if (this.mood === "focus") {
+      // Attentive Engaged Focus (steady concentrated eyes, subtle listening brow focus, calm receptive lips!)
+      targets.eyeSquintLeft = 0.15;
+      targets.eyeSquintRight = 0.15;
+      targets.browInnerUp = 0.12;
+      targets.browDownLeft = 0.07;
+      targets.browDownRight = 0.07;
+      targets.cheekSquintLeft = 0.10;
+      targets.cheekSquintRight = 0.10;
+      targets.mouthSmileLeft = 0.11;
+      targets.mouthSmileRight = 0.11;
+      targets.mouthPressLeft = 0.08;
+      targets.mouthPressRight = 0.08;
     } else {
       // Gentle relaxed natural rest + spontaneous idle mini-expressions while waiting for input!
       const microSmile = 0.06 + 0.03 * Math.sin(t * 0.7);
@@ -4259,10 +4767,29 @@ export class AvatarController {
       }
     }
 
+    // Merge explicitly LLM-triggered speech gestures (e.g. [nod], [shake], [sigh], [eyeroll], [gasp]) cleanly on top!
+    if (this.idleLife.active && this.idleLife.fromSpeech) {
+      for (const [mk, mv] of Object.entries(this.idleLife.morphs)) {
+        // Keep mouth/jaw clear when active speech visemes are driving articulation
+        if (this.isSpeaking && (mk === "jawOpen" || mk.startsWith("mouth"))) continue;
+        targets[mk] = Math.max(targets[mk] || 0, mv);
+      }
+    }
+
     if (this.state === "listening") {
-      targets.browInnerUp = Math.max(targets.browInnerUp || 0, 0.22);
-      targets.mouthSmileLeft = Math.max(targets.mouthSmileLeft || 0, 0.22);
-      targets.mouthSmileRight = Math.max(targets.mouthSmileRight || 0, 0.22);
+      // Attentive listening Focus expression — deepens noticeably while the user is actively speaking!
+      const fw = THREE.MathUtils.clamp(this.userSpeaking.blend, 0.35, 1.0);
+      targets.eyeSquintLeft   = Math.max(targets.eyeSquintLeft || 0, 0.14 * fw);
+      targets.eyeSquintRight  = Math.max(targets.eyeSquintRight || 0, 0.14 * fw);
+      targets.browInnerUp     = Math.max(targets.browInnerUp || 0, 0.14 * fw);
+      targets.browDownLeft    = Math.max(targets.browDownLeft || 0, 0.06 * fw);
+      targets.browDownRight   = Math.max(targets.browDownRight || 0, 0.06 * fw);
+      targets.cheekSquintLeft = Math.max(targets.cheekSquintLeft || 0, 0.10 * fw);
+      targets.cheekSquintRight= Math.max(targets.cheekSquintRight || 0, 0.10 * fw);
+      targets.mouthSmileLeft  = Math.max(targets.mouthSmileLeft || 0, 0.12);
+      targets.mouthSmileRight = Math.max(targets.mouthSmileRight || 0, 0.12);
+      targets.mouthPressLeft  = Math.max(targets.mouthPressLeft || 0, 0.07 * fw);
+      targets.mouthPressRight = Math.max(targets.mouthPressRight || 0, 0.07 * fw);
     } else if (this.state === "thinking") {
       targets.browDownLeft = 0.22;
       targets.browDownRight = 0.14;
@@ -4287,8 +4814,12 @@ export class AvatarController {
     // Smooth continuous soft-knee vocal gate (eliminates hard rms > 0.04 snapping!)
     const vocalGate = THREE.MathUtils.smoothstep(as.rms, 0.02, 0.16);
     const visemeAccum = {};
+    // Audio-aligned visemes already carry exact timing & loudness: they bypass the live amplitude gate
+    // (a silent lip closure must not be faded out just because the sound is quiet at that moment)
+    const exactAccum = {};
     let visemeTotal = 0;
     let anyActive = false;
+    let exactActive = false;
 
     if (this.isSpeaking && this.visemeQueue.length > 0) {
       for (const item of this.visemeQueue) {
@@ -4297,8 +4828,10 @@ export class AvatarController {
           // C1-continuous raised-cosine (Hann) bell -> zero velocity kink at phoneme onset & release!
           const env = 0.5 - 0.5 * Math.cos(2.0 * Math.PI * prog);
           const w = item.strength * env;
-          visemeAccum[item.viseme] = (visemeAccum[item.viseme] || 0) + w;
+          const accum = item.exact ? exactAccum : visemeAccum;
+          accum[item.viseme] = (accum[item.viseme] || 0) + w;
           anyActive = true;
+          if (item.exact) exactActive = true;
         }
       }
       if (!anyActive && t > this.visemeQueue[this.visemeQueue.length - 1].endTime + 0.25) {
@@ -4315,12 +4848,22 @@ export class AvatarController {
         visemeAccum[k] *= audioScale;
       }
       // Subtle formant fill when audio is active without conflicting with scheduled phonemes
-      const fillAmt = (anyActive ? 0.26 : 0.65) * vocalGate;
+      const fillAmt = (exactActive ? 0.10 : (anyActive ? 0.26 : 0.65)) * vocalGate;
       visemeAccum.viseme_aa = (visemeAccum.viseme_aa || 0) + as.low * 0.42 * fillAmt;
       visemeAccum.viseme_E  = (visemeAccum.viseme_E  || 0) + as.mid * 0.36 * fillAmt;
       visemeAccum.viseme_O  = (visemeAccum.viseme_O  || 0) + Math.max(0, as.low - as.mid * 0.45) * 0.38 * fillAmt;
       visemeAccum.viseme_SS = (visemeAccum.viseme_SS || 0) + as.high * 0.34 * fillAmt;
       this.speakingEnergy += (Math.max(vocalGate, anyActive ? 0.55 : 0.0) - this.speakingEnergy) * (1 - Math.exp(-5.0 * dt));
+    }
+
+    this._exactSpeech = exactActive;
+    for (const [vk, vv] of Object.entries(exactAccum)) visemeAccum[vk] = (visemeAccum[vk] || 0) + vv;
+    // A bilabial closure (p, b, m) overrides whatever the tongue and jaw are doing: closed lips are closed
+    const lipClosure = Math.min(1, exactAccum.viseme_PP || 0);
+    if (lipClosure > 0) {
+      for (const vk of Object.keys(visemeAccum)) {
+        if (vk !== "viseme_PP") visemeAccum[vk] *= 1 - lipClosure;
+      }
     }
 
     // Normalize total stacked viseme weights so jaw NEVER over-opens or snaps when overlapping!
@@ -4378,14 +4921,52 @@ export class AvatarController {
     // Smoothly blend appearance colors, shaders, 3D face morphs & holographic scanline transitions!
     this._updateStyleTransitions(dt);
 
+    // Couple eyeBlink with eyeSquint/cheekSquint & eye-shape morphs so closed eyelids NEVER pass
+    // through each other or detach/fold the eyelashes during yawns, sneezes, coughs, sleep, or winks!
+    const aw = this.currentAppearanceWeights;
+    const blinkScale = THREE.MathUtils.clamp(
+      1.0
+        - 0.10 * (aw.morph_masculine || 0)
+        - 0.06 * (aw.morph_eye_fold || 0)
+        + 0.28 * (aw.morph_eyes_large || 0),
+      0.86,
+      1.26
+    );
+    for (const side of ["Left", "Right"]) {
+      const bKey = `eyeBlink${side}`;
+      const sqKey = `eyeSquint${side}`;
+      const csKey = `cheekSquint${side}`;
+      const bRaw = targets[bKey] || 0;
+      if (bRaw > 0.01) {
+        if (targets[sqKey]) {
+          targets[sqKey] *= (1.0 - THREE.MathUtils.clamp(bRaw, 0, 1) * 0.92);
+        }
+        if (targets[csKey] && bRaw > 0.45) {
+          targets[csKey] *= (1.0 - THREE.MathUtils.clamp((bRaw - 0.45) / 0.55, 0, 1) * 0.58);
+        }
+        targets[bKey] = bRaw * blinkScale;
+      }
+    }
+
+    // Anatomical follow-through: lids track the eyeball, soft tissue lags the skull (uses last frame's rig pose)
+    this.secondaryMotion.apply(targets, dt, {
+      headYaw: this.activeHeadYaw,
+      headPitch: this.activeHeadPitch,
+      eyeYaw: this.activeEyeYaw,
+      eyePitch: this.activeEyePitch,
+    }, !visionLive);
+
     // Smoothly blend morph targets (silky spring co-articulation during speech, snappy for scare & live webcam!)
-    const morphRate = visionLive ? 26 : (this.idleLife.active === "scare" ? 22.0 : (this.isSpeaking ? 13.5 : 10.5));
+    const morphRate =visionLive ? 26 : (this.idleLife.active === "scare" ? 22.0 : (this.isSpeaking ? 13.5 : 10.5));
     this._updateMorphSmooth(targets, dt, morphRate);
 
-    // Automatically relax 3D open-eye lash glam extension during blink/nap/wink so closed lashes NEVER poke through lower lid!
-    const maxBlink = Math.max(this.currentWeights.eyeBlinkLeft || 0, this.currentWeights.eyeBlinkRight || 0);
-    const effectiveLashGlam = this.currentLashLength * (1.0 - maxBlink * 0.90);
-    this._setMorphImmediate("morph_lash_glam", effectiveLashGlam);
+    // Automatically relax 3D open-eye lash glam extension completely during blink/yawn/nap/wink!
+    const maxBlink = THREE.MathUtils.clamp(Math.max(this.currentWeights.eyeBlinkLeft || 0, this.currentWeights.eyeBlinkRight || 0), 0, 1);
+    const effectiveLashGlam = this.currentLashLength * (1.0 - maxBlink);
+    if (Math.abs(effectiveLashGlam - this._lastEffectiveLashGlam) > 0.0005) {
+      this._lastEffectiveLashGlam = effectiveLashGlam;
+      this._setMorphImmediate("morph_lash_glam", effectiveLashGlam);
+    }
 
     // Drive Dynamic Expression Tension Wrinkles & Living Emotional Cheek Flush from live muscle weights!
     const cw = this.currentWeights;

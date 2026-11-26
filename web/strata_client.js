@@ -1,9 +1,124 @@
 /**
  * OpenAI-compatible Streaming Client for Strata (https://github.com/niko1221/strata)
  * Supports both local reverse-proxy (/api/strata/*) to avoid CORS and direct fetch,
- * streams tokens via SSE, strips <think>...</think> blocks from spoken TTS,
- * and emits complete sentences immediately for low-latency voice replies.
+ * streams tokens via SSE, strips <think>...</think> blocks & inline [expression] cues
+ * from spoken TTS/display, and emits complete sentences + synchronized avatar cues
+ * immediately for low-latency expressive voice replies.
  */
+
+// Canonical mapping of inline LLM [tag] tokens -> avatar mood / gesture actions
+export const EXPRESSION_CUE_MAP = {
+  // Smiles & Facial Expressions (Moods)
+  smile:       { type: "mood", value: "happy" },
+  happy:       { type: "mood", value: "happy" },
+  soft_smile:  { type: "mood", value: "smileSoft" },
+  warm:        { type: "mood", value: "smileSoft" },
+  gentle:      { type: "mood", value: "smileSoft" },
+  grin:        { type: "mood", value: "smileBeam" },
+  beam:        { type: "mood", value: "smileBeam" },
+  excited:     { type: "mood", value: "smileBeam" },
+  smirk:       { type: "mood", value: "smirk" },
+  cheeky:      { type: "mood", value: "smirk" },
+  shy:         { type: "mood", value: "smileShy" },
+  blush:       { type: "mood", value: "smileShy" },
+  laugh:       { type: "mood", value: "laugh" },
+  chuckle:     { type: "mood", value: "laugh" },
+  giggle:      { type: "mood", value: "laugh" },
+  haha:        { type: "mood", value: "laugh" },
+  wink:        { type: "mood", value: "wink" },
+  surprised:   { type: "mood", value: "surprised" },
+  wow:         { type: "mood", value: "surprised" },
+  shock:       { type: "mood", value: "surprised" },
+  curious:     { type: "mood", value: "curious" },
+  interested:  { type: "mood", value: "curious" },
+  hmm:         { type: "mood", value: "curious" },
+  thinking:    { type: "mood", value: "thinking" },
+  think:       { type: "mood", value: "thinking" },
+  ponder:      { type: "mood", value: "thinking" },
+  skeptical:   { type: "mood", value: "skeptical" },
+  doubt:       { type: "mood", value: "skeptical" },
+  sad:         { type: "mood", value: "sad" },
+  sorry:       { type: "mood", value: "sad" },
+  empathetic:  { type: "mood", value: "empathetic" },
+  sympathetic: { type: "mood", value: "empathetic" },
+  angry:       { type: "mood", value: "angry" },
+  serious:     { type: "mood", value: "angry" },
+  stern:       { type: "mood", value: "angry" },
+  focus:       { type: "mood", value: "focus" },
+  focused:     { type: "mood", value: "focus" },
+  kiss:        { type: "mood", value: "kiss" },
+  puff:        { type: "mood", value: "cheekPuff" },
+  cheekpuff:   { type: "mood", value: "cheekPuff" },
+  neutral:     { type: "mood", value: "neutral" },
+  calm:        { type: "mood", value: "neutral" },
+
+  // Physical Human Gestures
+  nod:         { type: "gesture", value: "nodYes" },
+  nod_yes:     { type: "gesture", value: "nodYes" },
+  yes:         { type: "gesture", value: "nodYes" },
+  shake:       { type: "gesture", value: "shakeNo" },
+  shake_head:  { type: "gesture", value: "shakeNo" },
+  shake_no:    { type: "gesture", value: "shakeNo" },
+  sigh:        { type: "gesture", value: "sigh" },
+  gasp:        { type: "gesture", value: "gasp" },
+  eyeroll:     { type: "gesture", value: "eyeRoll" },
+  eye_roll:    { type: "gesture", value: "eyeRoll" },
+  roll_eyes:   { type: "gesture", value: "eyeRoll" },
+  yawn:        { type: "gesture", value: "yawn" },
+  cough:       { type: "gesture", value: "cough" },
+  ahem:        { type: "gesture", value: "throatClear" },
+  throat_clear:{ type: "gesture", value: "throatClear" },
+  sneeze:      { type: "gesture", value: "sneeze" },
+  whistle:     { type: "gesture", value: "whistle" },
+  tongue:      { type: "gesture", value: "tongueOut" },
+  blep:        { type: "gesture", value: "tongueOut" },
+  blink:       { type: "blink",   value: "blink" },
+};
+
+export const LLM_EXPRESSION_PROMPT_GUIDE = [
+  "You control a live 3D facial avatar. You may naturally place 1 to 2 inline cue tags directly before the phrase they color using ONLY these exact bracketed tags:",
+  "Expressions: [smile], [soft_smile], [grin], [smirk], [shy], [laugh], [wink], [curious], [thinking], [surprised], [skeptical], [sad], [empathetic], [serious], [focus], [neutral].",
+  "Gestures: [nod], [shake], [sigh], [gasp], [eyeroll].",
+  "Rules: Use them sparingly and naturally (e.g. '[smile] Kiva nähdä sinut! [nod]'). Never explain, quote, or mention the tags in your reply.",
+].join(" ");
+
+function normalizeCueKey(raw) {
+  return (raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+}
+
+/**
+ * Extract recognized [expression/gesture] cues and return { text, cues }.
+ * Leaves non-cue brackets (like [1] or [notes]) intact!
+ */
+export function extractExpressionCues(input) {
+  const cues = [];
+  if (!input) return { text: "", cues };
+  const cleaned = input.replace(/\[([a-zA-Z][a-zA-Z _-]{1,22})\]/g, (full, inner) => {
+    const key = normalizeCueKey(inner);
+    const hit = EXPRESSION_CUE_MAP[key];
+    if (hit) {
+      cues.push({ tag: key, ...hit });
+      return " ";
+    }
+    return full;
+  });
+  return {
+    text: cleaned.replace(/\s{2,}/g, " ").replace(/\s+([,.!?…;:])/g, "$1").trim(),
+    cues,
+  };
+}
+
+/**
+ * Strip complete recognized cues AND any in-flight trailing partial "[smi..." tag while streaming.
+ */
+export function stripExpressionCues(input, { hideTrailingPartial = false } = {}) {
+  let out = extractExpressionCues(input).text;
+  if (hideTrailingPartial) {
+    out = out.replace(/\s*\[[a-zA-Z _-]{0,22}$/, "").trimEnd();
+  }
+  return out;
+}
+
 export class StrataClient {
   constructor() {
     this.baseUrl = "http://192.168.1.36:47832";
@@ -104,11 +219,12 @@ export class StrataClient {
     // Handle non-streaming JSON fallback gracefully
     if (contentType.includes("application/json")) {
       const data = await resp.json();
-      const full = stripThinkTags(data.choices?.[0]?.message?.content || "");
-      onToken?.(full);
-      if (full.trim()) onSentence?.(full.trim());
-      onDone?.(full);
-      return full;
+      const rawFull = stripThinkTags(data.choices?.[0]?.message?.content || "");
+      const { text: cleanFull, cues } = extractExpressionCues(rawFull);
+      onToken?.(cleanFull);
+      if (cleanFull || cues.length) onSentence?.(cleanFull, cues);
+      onDone?.(cleanFull, cues);
+      return cleanFull;
     }
 
     const reader = resp.body.getReader();
@@ -117,6 +233,7 @@ export class StrataClient {
     let fullRaw = "";
     let spokenCursor = 0;
     let emittedCount = 0;
+    let pendingCues = [];
 
     while (true) {
       const { value, done } = await reader.read();
@@ -138,21 +255,31 @@ export class StrataClient {
           fullRaw += delta;
 
           const visible = stripThinkTags(fullRaw);
-          onToken?.(visible);
+          onToken?.(stripExpressionCues(visible, { hideTrailingPartial: true }));
 
-          // Flush first natural phrase quickly (clause or sentence >= 18 chars) so TTS starts ~1.5-2s sooner!
-          if (!isInsideOpenThinkTag(fullRaw)) {
+          // Flush first natural phrase quickly (clause or sentence >= 18 chars) while never slicing mid-[tag]!
+          if (!isInsideOpenThinkTag(fullRaw) && !hasOpenCueBracket(visible.slice(spokenCursor))) {
             const unspoken = visible.slice(spokenCursor);
             const sentenceMatch = unspoken.match(/^([\s\S]*?[.!?…]+(?:\s+|$))/);
-            const firstClauseMatch = (emittedCount === 0 && unspoken.length >= 18)
+            const unspokenCleanLen = stripExpressionCues(unspoken).length;
+            const firstClauseMatch = (emittedCount === 0 && unspokenCleanLen >= 18)
               ? unspoken.match(/^([\s\S]{14,}?[,;:—–]+(?:\s+|$))/)
               : null;
             const hit = sentenceMatch || firstClauseMatch;
-            if (hit && hit[1].trim().length >= 3) {
-              const sentence = hit[1].trim();
-              spokenCursor += hit[1].length;
-              emittedCount += 1;
-              onSentence?.(sentence);
+            if (hit) {
+              const rawChunk = hit[1];
+              const { text: cleanChunk, cues: chunkCues } = extractExpressionCues(rawChunk);
+              if (cleanChunk.length >= 2) {
+                const mergedCues = pendingCues.length ? [...pendingCues, ...chunkCues] : chunkCues;
+                pendingCues = [];
+                spokenCursor += rawChunk.length;
+                emittedCount += 1;
+                onSentence?.(cleanChunk, mergedCues);
+              } else if (chunkCues.length) {
+                // Carry cue-only prefix (e.g. "[smile] ...") onto the next spoken sentence!
+                pendingCues.push(...chunkCues);
+                spokenCursor += rawChunk.length;
+              }
             }
           }
         } catch (_) {
@@ -161,14 +288,26 @@ export class StrataClient {
       }
     }
 
-    const finalVisible = stripThinkTags(fullRaw).trim();
-    const remaining = finalVisible.slice(spokenCursor).trim();
-    if (remaining) {
-      onSentence?.(remaining);
+    const finalRawVisible = stripThinkTags(fullRaw).trim();
+    const remainingRaw = finalRawVisible.slice(spokenCursor).trim();
+    if (remainingRaw || pendingCues.length) {
+      const { text: remText, cues: remCues } = extractExpressionCues(remainingRaw);
+      const mergedRemCues = pendingCues.length ? [...pendingCues, ...remCues] : remCues;
+      if (remText || mergedRemCues.length) {
+        onSentence?.(remText, mergedRemCues);
+      }
     }
-    onDone?.(finalVisible);
-    return finalVisible;
+    const { text: finalClean, cues: allCues } = extractExpressionCues(finalRawVisible);
+    onDone?.(finalClean, allCues);
+    return finalClean;
   }
+}
+
+function hasOpenCueBracket(text) {
+  const lastOpen = text.lastIndexOf("[");
+  if (lastOpen === -1) return false;
+  const lastClose = text.lastIndexOf("]");
+  return lastOpen > lastClose && (text.length - lastOpen) <= 24;
 }
 
 function isInsideOpenThinkTag(text) {

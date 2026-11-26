@@ -25,6 +25,12 @@ export class SpeechEngine {
     this.neuralTts = null;
     this.useNeuralTts = false;
     this.neuralVoice = ""; // "" = auto-pick from avatar gender
+    // (waiting: boolean) fired while the next sentence's audio is still being synthesized and nothing is audible
+    this.onAudioWait = () => {};
+    this._audioWaits = 0;
+    // (timeline, audioDelaySec) fired at playback start when the audio has an aligned viseme timeline
+    this.onSpeakTimeline = null;
+    this._visemeTimelines = new WeakMap(); // AudioBuffer -> [{ viseme, start, end, strength }]
 
     this.isListening = false;
     this.wantListening = false;
@@ -239,10 +245,11 @@ export class SpeechEngine {
     return (async () => {
       const voice = this.neuralVoice || (this.gender === "masculine" ? "M1" : "F1");
       try {
-        const { samples, sampleRate } = await this.neuralTts.synthesize(sentence, { lang, voice, speed: this.rate });
+        const { samples, sampleRate, visemes } = await this.neuralTts.synthesize(sentence, { lang, voice, speed: this.rate });
         if (signal.aborted) return null;
         const audioBuf = this._ensureAudioCtx().createBuffer(1, samples.length, sampleRate);
         audioBuf.copyToChannel(samples, 0);
+        if (visemes && visemes.length) this._visemeTimelines.set(audioBuf, visemes);
         return audioBuf;
       } catch (err) {
         if (signal.aborted) return null;
@@ -253,7 +260,7 @@ export class SpeechEngine {
     })();
   }
 
-  enqueueSpeech(text) {
+  enqueueSpeech(text, meta = null) {
     const cleaned = (text || "")
       .replace(/[*_`#~]+/g, "")
       .replace(/\s+/g, " ")
@@ -268,6 +275,7 @@ export class SpeechEngine {
     else if (this.useLocalAudioTts) audioPromise = this._prefetchLocalAudio(cleaned, ac.signal);
     const item = {
       text: cleaned,
+      meta,
       abort: ac,
       audioPromise,
     };
@@ -306,7 +314,7 @@ export class SpeechEngine {
       return;
     }
 
-    this._speakViaBrowserTTS(item.text);
+    this._speakViaBrowserTTS(item.text, item.meta);
   }
 
   async _speakViaLocalAudio(item) {
@@ -316,7 +324,13 @@ export class SpeechEngine {
     this.audioAbort = ac;
 
     try {
-      const audioBuf = await (item.audioPromise || this._prefetchLocalAudio(sentence, ac.signal));
+      let audioBuf;
+      if (++this._audioWaits === 1) this.onAudioWait(true);
+      try {
+        audioBuf = await (item.audioPromise || this._prefetchLocalAudio(sentence, ac.signal));
+      } finally {
+        if (--this._audioWaits === 0) this.onAudioWait(false);
+      }
       if (!audioBuf || ac.signal.aborted) return;
 
       const ctx = this._ensureAudioCtx();
@@ -337,9 +351,15 @@ export class SpeechEngine {
       const timeData = new Uint8Array(analyser.fftSize);
       const binHz = ctx.sampleRate / analyser.fftSize;
 
-      this.onSpeakStart(sentence, this.rate);
-      // Pair exact audio FFT volume/formants with soft phoneme cadence
-      this.onSpeakWord(null, sentence, this.rate);
+      this.onSpeakStart(sentence, this.rate, item.meta || null);
+      const timeline = this.onSpeakTimeline ? this._visemeTimelines.get(audioBuf) : null;
+      if (timeline) {
+        // Neural TTS audio comes with visemes aligned to the actual sound
+        this.onSpeakTimeline(timeline, (ctx.outputLatency || 0) + (ctx.baseLatency || 0));
+      } else {
+        // Pair exact audio FFT volume/formants with soft phoneme cadence
+        this.onSpeakWord(null, sentence, this.rate);
+      }
 
       const pumpFFT = () => {
         if (!this.activeSource || this.activeSource !== src) return;
@@ -383,11 +403,11 @@ export class SpeechEngine {
       if (ac.signal.aborted) return;
       // Seamless automatic fallback to browser Web Speech TTS!
       this.onAudioFrame({ active: false });
-      this._speakViaBrowserTTS(sentence);
+      this._speakViaBrowserTTS(sentence, item.meta || null);
     }
   }
 
-  _speakViaBrowserTTS(sentence) {
+  _speakViaBrowserTTS(sentence, meta = null) {
     const utt = new SpeechSynthesisUtterance(sentence);
     utt.lang = this.lang;
     utt.rate = this.rate;
@@ -401,7 +421,7 @@ export class SpeechEngine {
 
     utt.onstart = () => {
       this.isSpeaking = true;
-      this.onSpeakStart(sentence, this.rate);
+      this.onSpeakStart(sentence, this.rate, meta);
       // Fallback cadence lip-sync if browser/OS voice doesn't emit onboundary within 240ms
       setTimeout(() => {
         if (this.isSpeaking && !sawBoundary) {

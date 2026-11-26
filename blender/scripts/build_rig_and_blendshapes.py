@@ -256,7 +256,9 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     y = pts[:, 1]
     z = pts[:, 2]
     ax = np.abs(x)
-    sx = np.sign(x)
+    # C-infinity smooth odd symmetry factor that vanishes linearly at x=0 so bilateral
+    # widening/narrowing morphs NEVER fold inside-out or tear quads across the centerline!
+    sx = np.tanh(x / 0.012)
     # Front-of-face spatial weight (face sits at y ~ -0.06..-0.09; anterior neck sits at y ~ -0.022!)
     front = ana.smoothstep(-0.010, -0.055, y)
     neck_front = ana.smoothstep(0.016, -0.014, y)
@@ -377,24 +379,38 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     dist_to_eye = np.sqrt((x - ex_near) ** 2 + (y - ana.EYE_CENTER_Y) ** 2 + (z - ana.EYE_CENTER_Z) ** 2)
     eye_safe = ana.smoothstep(ana.EYE_RADIUS + 0.0025, ana.EYE_RADIUS + 0.010, dist_to_eye)
 
-    # Helper: spherical eye-hugging lid & canthus deformation so eye-shape & gender morphs NEVER clip eyeballs!
+    # Helper: spherical eye-hugging lid deformation that preserves each vertex's exact radial clearance
+    # (NEVER snaps inner conjunctiva/TearLine outward or teleports vertices across the eyeball equator!)
     def _eye_shape_spherical(mask_l, mask_r, dz_delta, dx_delta=0.0):
         out = zeros()
         for sm_m, sgn_m in [(mask_l, +1.0), (mask_r, -1.0)]:
             ec = np.array([sgn_m * ana.EYE_CENTER_X, ana.EYE_CENTER_Y, ana.EYE_CENTER_Z])
             rel = pts - ec[None, :]
             r0 = np.sqrt(np.sum(rel * rel, axis=1))
-            nx_p = pts[:, 0] + sgn_m * dx_delta * sm_m
-            nz_p = pts[:, 2] + dz_delta * sm_m
+            # Only slide vertices cleanly on the front hemisphere of the orbit (prevents inner-canthus equator fold!)
+            front_hemi = ana.smoothstep(ec[1] - 0.0020, ec[1] - 0.0068, pts[:, 1])
+            use_s = sm_m * front_hemi
+            # Fade horizontal dx_delta smoothly to zero near medial canthus so inner lid corner never pinches nose!
+            if np.any(dx_delta != 0.0):
+                outer_dx_safe = ana.smoothstep(ana.EYE_INNER_X + 0.0025, ana.EYE_CENTER_X + 0.0030, ax)
+                dx_eff = sgn_m * dx_delta * use_s * outer_dx_safe
+            else:
+                dx_eff = 0.0
+            nx_p = pts[:, 0] + dx_eff
+            nz_p = pts[:, 2] + dz_delta * use_s
             nrx = nx_p - ec[0]
             nrz = nz_p - ec[2]
-            r_min = np.maximum(r0, ana.EYE_RADIUS + 0.0020)
-            rad_sq = np.maximum(r_min * r_min - nrx * nrx - nrz * nrz, 1e-6)
+            # Preserve true per-vertex radial distance r0 (keeps conjunctiva & TearLine seated cleanly inside the lid!)
+            rad_sq = np.maximum(r0 * r0 - nrx * nrx - nrz * nrz, 1e-6)
             ny_p = ec[1] - np.sqrt(rad_sq)
-            use_s = sm_m * ana.smoothstep(ec[1] + 0.002, ec[1] - 0.004, pts[:, 1])
-            out[:, 0] += (nx_p - pts[:, 0]) * use_s
-            out[:, 1] += (ny_p - pts[:, 1]) * use_s
-            out[:, 2] += (nz_p - pts[:, 2]) * use_s
+            # Blend spherical Y projection smoothly so peripheral brow/cheek vertices never jump
+            sph_zone = ana.smoothstep(ana.EYE_RADIUS + 0.012, ana.EYE_RADIUS + 0.004, r0)
+            dy_sph = (ny_p - pts[:, 1]) * sph_zone
+            # Guard against extreme tangent-angle jumps near the silhouette rim of the sphere
+            dy_sph = np.clip(dy_sph, -0.0025, +0.0025)
+            out[:, 0] += (nx_p - pts[:, 0])
+            out[:, 1] += dy_sph * use_s
+            out[:, 2] += (nz_p - pts[:, 2])
         return out
 
     # Dedicated garment morph fast-path: smoothly expands crewneck collar & broadens athletic male shoulders!
@@ -485,15 +501,17 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     d = zeros()
     eye_safe_soft = ana.smoothstep(ana.EYE_RADIUS + 0.0035, ana.EYE_RADIUS + 0.014, dist_to_eye)
 
-    # Upper face: stronger horizontal brow ridge, glabella & slightly squarer temples (harmonious with jaw!)
-    brow_m   = ana.gauss2(ax, z, 0.025, 0.0365, 0.032, 0.0105) * front * eye_safe_soft
-    glab_m   = ana.gauss2(ax, z, 0.0,   0.0335, 0.016, 0.0090) * front * eye_safe_soft
+    # Upper face: stronger horizontal supraorbital brow ridge, glabella & slightly squarer temples
+    # Keep brow_m cleanly above the upper eyelid crease (z > z_eu + 0.004) so it NEVER folds/creases the eyelid!
+    brow_lid_clear = ana.smoothstep(z_eu + 0.0035, z_eu + 0.0110, z)
+    brow_m   = ana.gauss2(ax, z, 0.025, 0.0385, 0.031, 0.0095) * front * eye_safe_soft * brow_lid_clear
+    glab_m   = ana.gauss2(ax, z, 0.0,   0.0345, 0.015, 0.0085) * front * eye_safe_soft
     temple_m = ana.gauss2(ax, z, 0.056, 0.048,  0.016, 0.022)  * ana.smoothstep(0.012, -0.045, y) * eye_safe_soft
 
-    # Confident masculine eye framing: gently lower upper eyelid (~1.25mm) & raise lower rim (~0.35mm)
-    # spherically around the eyeball -> zero startled feminine doll stare & zero eyeball clipping!
-    d += _eye_shape_spherical(upper_lid_w * left_m, upper_lid_w * right_m, dz_delta=-0.00125, dx_delta=0.0006)
-    d += _eye_shape_spherical(lower_lid_w * left_m, lower_lid_w * right_m, dz_delta=+0.00035, dx_delta=0.0004)
+    # Confident masculine eye framing: gently lower upper eyelid (~1.05mm) & subtly lift lower rim (~0.25mm)
+    # spherically around the eyeball with zero lateral corner pinch & zero conjunctiva/TearLine protrusion!
+    d += _eye_shape_spherical(upper_lid_w * left_m, upper_lid_w * right_m, dz_delta=-0.00105, dx_delta=0.0)
+    d += _eye_shape_spherical(lower_lid_w * left_m, lower_lid_w * right_m, dz_delta=+0.00025, dx_delta=0.0)
 
     # Strong straight masculine nose: higher fuller radix/bridge + slightly straighter less-upturned tip + broader alae
     nose_m   = ana.gauss2(ax, z, 0.004,  0.004, 0.0095, 0.021) * front * eye_safe_soft
@@ -550,8 +568,8 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
 
     # Apply sculpted deltas cleanly (balanced natural male proportions — zero boxy brick corners!)
     d[:, 1] -= (
-        0.0048 * brow_m
-        + 0.0034 * glab_m
+        0.0038 * brow_m
+        + 0.0030 * glab_m
         + 0.0014 * temple_m
         + 0.0010 * zyg_m
         + 0.0034 * chin_fwd
@@ -582,7 +600,7 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     )
     d[:, 0] -= sx * 0.0008 * hollow_m
     d[:, 2] -= (
-        0.0022 * brow_m
+        0.0015 * brow_m
         + 0.0012 * tip_m
         + 0.0022 * chin_fwd
         + 0.0014 * mand_cont
@@ -1114,11 +1132,13 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         # cheekSquint (Orbicularis Oculi Pars Orbitalis + Malar Fat Pad):
         # Authentic Duchenne "smiling eyes" — lifts malar pad warmly upward & forward, swells the
         # lower-lid smile curve (aegyo-sal), and subtly softens outer crow's-feet skin!
+        # Keep malar cheek_pad tapered below the lower eyelid rim so cheekSquint NEVER pushes
+        # the lower eyelid 3-6mm up through the closed upper eyelid during yawns/winks/sneezes!
         d = zeros()
-        ch = cheek_pad * sm
-        lower_roll = ana.gauss2(ax, z, ana.EYE_CENTER_X, ana.EYE_CENTER_Z - 0.0075, 0.013, 0.0042) * front * sm
-        d[:, 2] += 0.0068 * ch + 0.0026 * lower_lid_w * sm + 0.0016 * lower_roll
-        d[:, 1] -= 0.0056 * ch + 0.0014 * lower_roll
+        ch = cheek_pad * sm * ana.smoothstep(z_el + 0.0010, z_el - 0.0110, z)
+        lower_roll = ana.gauss2(ax, z, ana.EYE_CENTER_X, ana.EYE_CENTER_Z - 0.0080, 0.013, 0.0040) * front * sm * ana.smoothstep(z_el + 0.0012, z_el - 0.0025, z)
+        d[:, 2] += 0.0064 * ch + 0.0015 * lower_lid_w * sm + 0.0011 * lower_roll
+        d[:, 1] -= 0.0054 * ch + 0.0012 * lower_roll
         d[:, 0] -= sgn * 0.0014 * ana.gauss2(ax, z, ana.EYE_OUTER_X + 0.003, ana.EYE_OUTER_Z, 0.009, 0.008) * front * sm
         deltas[f"cheekSquint{side_str}"] = d
 
@@ -1366,7 +1386,17 @@ def build_all_blendshapes():
                 new_y = eye_c[1] - math.sqrt(rad_sq)
                 return np.array([sgn * ax_val, new_y, new_z])
 
-            # A. Lock tightline root bed seamlessly onto the exact closed upper lash margin (zero floating wire!)
+            # Extract exact per-vertex UV v-coordinate (true arc-length station s in [0..1])
+            # so closed lashes bend smoothly along their true ribbon spine with ZERO C-curl chord kinks!
+            vert_uv_v = np.zeros(n_v, dtype=np.float64)
+            if obj.data.uv_layers.active:
+                uv_data = obj.data.uv_layers.active.data
+                for poly in obj.data.polygons:
+                    for li in poly.loop_indices:
+                        vi_l = obj.data.loops[li].vertex_index
+                        vert_uv_v[vi_l] = float(uv_data[li].uv[1])
+
+            # A. Lock tightline root bed flush onto the exact closed upper lid margin (zero protruding black bar!)
             for comp, side_str, sgn in tightline_comps:
                 blk = deltas[f"eyeBlink{side_str}"]
                 for idx in comp:
@@ -1375,13 +1405,11 @@ def build_all_blendshapes():
                     ax_c = float(np.clip(ax_v, ana.EYE_INNER_X, ana.EYE_OUTER_X))
                     zu_v, _, _ = ana.eye_aperture_bounds(ax_c)
                     t_v = (ax_c - ana.EYE_INNER_X) / max(ana.EYE_OUTER_X - ana.EYE_INNER_X, 1e-6)
-                    # Determine whether this vertex is bottom (0) or top (1) of the tightline strip
                     dz_local = p_v[2] - float(zu_v)
-                    inner_clr = 0.00040 * float(ana.smoothstep(0.36, 0.08, t_v))
-                    p_cl = closed_lid_point(ax_v, sgn, is_upper=True, r_clear=ana.EYE_RADIUS + 0.00305 + inner_clr)
-                    p_cl[2] += 0.00048
-                    # Fold the tightline smoothly onto the closed lid seam so lash roots emerge directly out of it!
-                    target_p = p_cl + np.array([0.0, -0.00020 if dz_local > 0.0 else +0.00012, dz_local * 0.45])
+                    inner_clr = 0.00035 * float(ana.smoothstep(0.38, 0.06, t_v))
+                    p_cl = closed_lid_point(ax_v, sgn, is_upper=True, r_clear=ana.EYE_RADIUS + 0.00265 + inner_clr)
+                    p_cl[2] += 0.00038
+                    target_p = p_cl + np.array([0.0, -0.00010 if dz_local > 0.0 else +0.00010, dz_local * 0.25])
                     blk[idx] = target_p - p_v
 
             # B. Sculpt natural, relaxed, outward-sweeping closed-eye lash fringe + tucked lower lashes
@@ -1389,88 +1417,87 @@ def build_all_blendshapes():
             masc_d = deltas["morph_masculine"]
             glam_d = np.zeros_like(base_pts)
             deltas["morph_lash_glam"] = glam_d
-            # Subtly thicken tightline root bed under glam mascara; slim & tuck it gently on morph_masculine!
             for comp, side_str, sgn in tightline_comps:
                 for idx in comp:
-                    glam_d[idx] = np.array([0.0, -0.00018, +0.00022])
-                    # Tuck feminine eyeliner-like tightline softly inward on masculine eyes
-                    masc_d[idx] += np.array([0.0, +0.00034, -0.00020])
+                    glam_d[idx] = np.array([0.0, -0.00016, +0.00020])
+                    masc_d[idx] += np.array([0.0, +0.00010, 0.0])
             for comp, p_root, is_upper, side_str, sgn, t_eye in lash_info:
                 ax_r = abs(p_root[0])
                 blk = deltas[f"eyeBlink{side_str}"]
 
-                # Measure this individual lash's exact organic length & tip vector from its open geometry
-                rel_all = base_pts[comp] - p_root[None, :]
-                dists = np.linalg.norm(rel_all, axis=1)
-                L_lash = max(float(np.max(dists)), 1e-5)
-                tip_idx = int(np.argmax(dists))
+                # Group this lash's vertices by exact UV v-station -> true spine midpoints & pure ribbon width!
+                stations = {}
+                for idx in comp:
+                    sk_v = round(float(vert_uv_v[idx]), 2)
+                    stations.setdefault(sk_v, []).append(idx)
+                sorted_s = sorted(stations.keys())
+                station_mids = {sv: np.mean(base_pts[stations[sv]], axis=0) for sv in sorted_s}
+                p_root_exact = station_mids[sorted_s[0]]
+                p_tip_exact  = station_mids[sorted_s[-1]]
+
+                # Compute true arc-length L_lash along the lash spine (not straight chord distance!)
+                L_lash = 0.0
+                for k_s in range(len(sorted_s) - 1):
+                    L_lash += float(np.linalg.norm(station_mids[sorted_s[k_s + 1]] - station_mids[sorted_s[k_s]]))
+                L_lash = max(L_lash, 1e-5)
 
                 if is_upper:
-                    # Slight vertical root offset preservation across the 3 staggered lash rows
                     zu_r, _, _ = ana.eye_aperture_bounds(float(np.clip(ax_r, ana.EYE_INNER_X, ana.EYE_OUTER_X)))
-                    row_z_off = float(np.clip(p_root[2] - float(zu_r), -0.0002, 0.0005))
-                    # Seat closed roots cleanly on the visible closed eyelid crease (with generous anterior clearance
-                    # so inner/mid/outer closed upper lashes hover cleanly ABOVE the lower lid skin — ZERO poking!)
-                    inner_clr = 0.00055 * float(ana.smoothstep(0.42, 0.06, t_eye))
-                    p_root_closed = closed_lid_point(ax_r, sgn, is_upper=True, r_clear=ana.EYE_RADIUS + 0.00335 + inner_clr)
-                    p_root_closed[2] += 0.00052 + row_z_off * 0.45
+                    row_z_off = float(np.clip(p_root_exact[2] - float(zu_r), -0.0002, 0.0004))
+                    # Seat closed roots cleanly ON the closed upper eyelid crease (zero skin overlap on inner roots!)
+                    inner_clr = 0.00048 * float(ana.smoothstep(0.42, 0.06, t_eye))
+                    p_root_closed = closed_lid_point(ax_r, sgn, is_upper=True, r_clear=ana.EYE_RADIUS + 0.00282 + inner_clr)
+                    p_root_closed[2] += 0.00056 + row_z_off * 0.35
 
-                    # Extract this lash's own organic lateral fan ratio at its tip (preserves wispy clumping!)
-                    orig_fan_x = float(rel_all[tip_idx, 0]) / L_lash
-
-                    # Natural relaxed closed-eye lash sweep:
-                    # - Sweeps gracefully forward & gently outward over the closed lid seam (CLEARS lower lid skin!)
-                    # - Gentle soft forward-and-slightly-down crescent that curls gently outward at tips (ZERO skin pierce!)
-                    outward_sweep = orig_fan_x * 0.85 + sgn * (0.14 + 0.34 * t_eye)
+                    orig_fan_x = float(p_tip_exact[0] - p_root_exact[0]) / L_lash
+                    outward_sweep = orig_fan_x * 0.80 + sgn * (0.12 + 0.28 * t_eye)
                     cat_wing = 1.0 + 0.32 * float(ana.smoothstep(0.45, 0.92, t_eye))
-                    for idx in comp:
-                        rel_v = base_pts[idx] - p_root
-                        s = float(np.linalg.norm(rel_v)) / L_lash
-                        # Preserve thin ribbon cross-section offset cleanly (distance from lash spine)
-                        spine_open = rel_all[tip_idx] * s
-                        width_off = rel_v - spine_open
-                        w_cl = np.array([width_off[0] * 0.90, width_off[1] * 0.65, width_off[2] * 0.50])
 
+                    for sv in sorted_s:
+                        s = float(np.clip(sv, 0.0, 1.0))
+                        p_mid = station_mids[sv]
+                        spine_rel = p_mid - p_root_exact
                         dx_cl = outward_sweep * L_lash * (s ** 1.15)
-                        # Forward-projecting relaxed arc that stays well in front of lower eyelid skin!
-                        dy_cl = -L_lash * (0.76 * s + 0.14 * (s ** 1.40))
-                        dz_cl = -L_lash * (0.28 * s - 0.16 * (s ** 2.2))
-                        target_p = p_root_closed + np.array([dx_cl, dy_cl, dz_cl]) + w_cl
-                        blk[idx] = target_p - base_pts[idx]
+                        # Natural relaxed closed-eye lash crescent: glides smoothly forward & gently down
+                        # along the closed lid slope with a soft delicate outward-lifted wispy tip!
+                        dy_cl = -L_lash * (0.64 * s + 0.06 * (s ** 1.50))
+                        dz_cl = -L_lash * (0.34 * s - 0.16 * (s ** 2.20))
+                        for idx in stations[sv]:
+                            width_off = base_pts[idx] - p_mid
+                            target_p = p_root_closed + np.array([dx_cl, dy_cl, dz_cl]) + width_off
+                            blk[idx] = target_p - base_pts[idx]
 
-                        # 3D Mascara Glam Length + Volume + Dramatic Upward C-Curl (zero root drift at s=0!)
-                        glam_ext = 0.42 * cat_wing * (s ** 1.05)
-                        glam_curl_z = L_lash * 0.34 * cat_wing * (s ** 1.65)
-                        glam_wing_x = sgn * L_lash * 0.18 * float(ana.smoothstep(0.35, 0.95, t_eye)) * (s ** 1.35)
-                        glam_d[idx] = (
-                            rel_v * glam_ext
-                            + width_off * (0.45 * (0.25 + 0.75 * s))
-                            + np.array([glam_wing_x, -L_lash * 0.08 * (s ** 1.2), glam_curl_z])
-                        )
+                            # 3D Mascara Glam Length + Volume + Upward C-Curl (zero root drift at s=0!)
+                            glam_ext = 0.42 * cat_wing * (s ** 1.05)
+                            glam_curl_z = L_lash * 0.34 * cat_wing * (s ** 1.65)
+                            glam_wing_x = sgn * L_lash * 0.18 * float(ana.smoothstep(0.35, 0.95, t_eye)) * (s ** 1.35)
+                            glam_d[idx] = (
+                                spine_rel * glam_ext
+                                + width_off * (0.45 * (0.25 + 0.75 * s))
+                                + np.array([glam_wing_x, -L_lash * 0.08 * (s ** 1.2), glam_curl_z])
+                            )
 
-                        # On morph_masculine: shorter (-42%) and straighter (-54% curl Z) for authentic natural male lashes!
-                        masc_d[idx] += np.array([
-                            -rel_v[0] * 0.36,
-                            -rel_v[1] * 0.42,
-                            -rel_v[2] * 0.56,
-                        ])
+                            # On morph_masculine: uniform natural shortening (-32%) along spine WITHOUT extra
+                            # downward-Z bias so closed masculine lashes NEVER plunge into the lower eyelid!
+                            masc_d[idx] += -spine_rel * 0.32 - width_off * 0.18
                 else:
-                    # Closed lower lashes: fold cleanly UP & INWARD into the closed eyelid seam so ZERO lower lash
-                    # hairs ever poke through the lower eyelid skin when the eye is shut!
-                    p_root_closed = closed_lid_point(ax_r, sgn, is_upper=False, r_clear=ana.EYE_RADIUS + 0.00205)
-                    p_root_closed[1] += 0.00055  # nestled cleanly inside closed lid crease behind upper lash fringe
-                    p_root_closed[2] += 0.00035
-                    for idx in comp:
-                        rel_v = (base_pts[idx] - p_root)
-                        s = float(np.linalg.norm(rel_v)) / L_lash
-                        spine_open = rel_all[tip_idx] * s
-                        width_off = rel_v - spine_open
-                        glam_d[idx] = rel_v * (0.28 * (s ** 1.05)) + width_off * (0.35 * (0.25 + 0.75 * s))
-                        masc_d[idx] += -rel_v * 0.34
+                    # Closed lower lashes: seat cleanly just beneath the closed lid crease pointing softly
+                    # forward-downward (NEVER poking UP into the upper eyelid!)
+                    p_root_closed = closed_lid_point(ax_r, sgn, is_upper=False, r_clear=ana.EYE_RADIUS + 0.00210)
+                    p_root_closed[1] += 0.00030
+                    p_root_closed[2] -= 0.00018
+                    orig_fan_x = float(p_tip_exact[0] - p_root_exact[0]) / L_lash
+                    for sv in sorted_s:
+                        s = float(np.clip(sv, 0.0, 1.0))
+                        p_mid = station_mids[sv]
+                        spine_rel = p_mid - p_root_exact
+                        for idx in stations[sv]:
+                            width_off = base_pts[idx] - p_mid
+                            glam_d[idx] = spine_rel * (0.28 * (s ** 1.05)) + width_off * (0.35 * (0.25 + 0.75 * s))
+                            masc_d[idx] += -spine_rel * 0.32 - width_off * 0.18
 
-                        # Compact folded tuck parallel to the closed crease (never protrudes downward through lower lid!)
-                        target_p = p_root_closed + np.array([rel_v[0] * 0.55, -L_lash * 0.22 * s, +L_lash * 0.10 * s])
-                        blk[idx] = target_p - base_pts[idx]
+                            target_p = p_root_closed + np.array([orig_fan_x * 0.55 * L_lash * s, -L_lash * 0.36 * s, -L_lash * 0.18 * s]) + width_off
+                            blk[idx] = target_p - base_pts[idx]
         else:
             deltas = compute_facial_muscle_deltas(base_pts, is_head=is_head_like, mesh_role=role, outer_safe_mask=outer_safe)
 
