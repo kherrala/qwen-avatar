@@ -414,6 +414,12 @@ html, body {
 }
 .msg.user .msg-bubble { background: rgba(106, 169, 255, 0.24); border: 1px solid rgba(106, 169, 255, 0.35); }
 .msg.assistant .msg-bubble { background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08); }
+.msg.mumble .msg-bubble {
+  background: rgba(235, 118, 92, 0.14);
+  border: 1px solid rgba(242, 134, 108, 0.30);
+  font-style: italic;
+  color: rgba(255, 240, 236, 0.92);
+}
 
 #interim-bar {
   padding: 7px 12px;
@@ -720,6 +726,20 @@ html, body {
   font-weight: 600;
 }
 .pill.active { background: rgba(106, 169, 255, 0.38); border-color: var(--accent); color: #fff; }
+.pill.mumble-pill.active {
+  background: rgba(235, 92, 82, 0.34);
+  border-color: rgba(255, 130, 115, 0.85);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(235, 92, 82, 0.28);
+}
+.pill.extreme-pill {
+  border-color: rgba(255, 118, 92, 0.32);
+  background: rgba(235, 92, 82, 0.10);
+}
+.pill.extreme-pill:hover {
+  background: rgba(245, 102, 88, 0.28);
+  border-color: rgba(255, 138, 118, 0.68);
+}
 .pill:hover { background: rgba(106, 169, 255, 0.24); border-color: rgba(106, 169, 255, 0.55); transform: translateY(-1px); }
 
 /* Voice + Text Input Bar docked at bottom of Left Sidebar */

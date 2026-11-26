@@ -72,6 +72,16 @@ export const EXPRESSION_CUE_MAP = {
   whistle:     { type: "gesture", value: "whistle" },
   tongue:      { type: "gesture", value: "tongueOut" },
   blep:        { type: "gesture", value: "tongueOut" },
+  scare:       { type: "gesture", value: "scare" },
+  rage:        { type: "gesture", value: "rage" },
+  fury:        { type: "gesture", value: "rage" },
+  doom:        { type: "gesture", value: "doom" },
+  dread:       { type: "gesture", value: "doom" },
+  panic:       { type: "gesture", value: "doom" },
+  manic:       { type: "gesture", value: "manic" },
+  snap:        { type: "gesture", value: "manic" },
+  meltdown:    { type: "gesture", value: "meltdown" },
+  explode:     { type: "gesture", value: "meltdown" },
   blink:       { type: "blink",   value: "blink" },
 };
 
@@ -172,6 +182,53 @@ export class StrataClient {
     if (this.abortController) {
       this.abortController.abort();
       this.abortController = null;
+    }
+  }
+
+  /**
+   * One-shot non-streaming completion with its own AbortController & timeout
+   * (used by Mumble Mode improvisation without interrupting main chat state).
+   */
+  async completeOnce(messages, { temperature = 0.9, maxTokens = 120, timeoutMs = 6500, signal = null } = {}) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const onExtAbort = () => ctrl.abort();
+    if (signal) {
+      if (signal.aborted) {
+        clearTimeout(timer);
+        throw new DOMException("Aborted", "AbortError");
+      }
+      signal.addEventListener("abort", onExtAbort, { once: true });
+    }
+    try {
+      const resp = await fetch(this._endpoint("/v1/chat/completions"), {
+        method: "POST",
+        headers: this._headers({
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        }),
+        body: JSON.stringify({
+          model: this.model,
+          messages,
+          stream: false,
+          temperature,
+          max_tokens: maxTokens,
+          reasoning_effort: "none",
+          enable_thinking: false,
+          reasoning_budget_tokens: 0,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+        signal: ctrl.signal,
+      });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      const raw = data.choices?.[0]?.message?.content || "";
+      return stripThinkTags(raw).trim();
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onExtAbort);
     }
   }
 

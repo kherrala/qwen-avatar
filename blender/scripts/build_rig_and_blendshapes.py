@@ -280,6 +280,9 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     upper_lip_w = above_slit * ana.smoothstep(-0.015, -0.028, z) * ana.smoothstep(0.038, 0.022, ax) * front
     lower_lip_w = below_slit * ana.smoothstep(-0.075, -0.052, z) * ana.smoothstep(0.038, 0.022, ax) * front
     both_lips_w = np.clip(upper_lip_w + lower_lip_w, 0.0, 1.0)
+    # Where the lips can actually travel toward each other: fades out before the corners, where upper and
+    # lower lip are one continuous surface (moving them past each other there turns the corner inside out)
+    lip_meet = ana.smoothstep(ana.MOUTH_HALF_W + 0.001, ana.MOUTH_HALF_W - 0.009, ax)
 
     # Jaw rotation influence weight:
     # For lower teeth & tongue (is_head=False), move 100% rigidly with the jaw!
@@ -300,12 +303,37 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         jaw_bot_w = ana.smoothstep(-0.125, -0.088, z)
         jaw_w = jaw_z_split * jaw_y_w * jaw_bot_w
 
-    # Rigid oral-internal fast path (lower teeth & tongue):
-    # ONLY rigid jaw TMJ rotation/translation (+ tongueOut for tongue) so teeth NEVER stretch/pucker!
+    # Rigid oral-internal fast path (upper teeth, lower teeth & tongue):
+    # Scales dental arch dynamically to match mouth width & jaw structure across appearance morphs,
+    # while keeping lower teeth & tongue rigidly TMJ-rotated on jawOpen/visemes (never stretching!)
     if not is_head:
         deltas = {}
         def zeros():
             return np.zeros_like(pts)
+
+        # Synchronized mouth-matching dental arch scaling morphs (centered on dental arch pivot!)
+        piv_y, piv_z = -0.0557, ana.MOUTH_Z
+        def arch_scale(sx_s=0.0, sy_s=0.0, sz_s=0.0, dy_off=0.0, dz_off=0.0):
+            out = zeros()
+            out[:, 0] = pts[:, 0] * sx_s
+            out[:, 1] = (pts[:, 1] - piv_y) * sy_s + dy_off
+            out[:, 2] = (pts[:, 2] - piv_z) * sz_s + dz_off
+            return out
+
+        is_lower_oral = mesh_role in ("teeth_lower", "tongue")
+        # Note: in Blender +Y is posterior (male reference lips sit ~+2.5mm posterior to female), so shift
+        # dental arch cleanly backward (+Y) on morph_masculine to stay flush behind the lips (zero chin clip!)
+        deltas["morph_masculine"]     = arch_scale(sx_s=0.10, sy_s=0.02, sz_s=0.04, dy_off=+0.0024, dz_off=-0.0009 if not is_lower_oral else -0.0005)
+        deltas["morph_feminine"]      = arch_scale(sx_s=-0.05, sy_s=-0.02, sz_s=-0.03)
+        deltas["morph_face_wide"]     = arch_scale(sx_s=0.085)
+        deltas["morph_jaw_strong"]    = arch_scale(sx_s=0.055 if is_lower_oral else 0.035)
+        deltas["morph_chin_pointed"]  = arch_scale(sx_s=-0.045 if is_lower_oral else -0.025)
+        deltas["morph_lips_full"]     = arch_scale(dy_off=-0.0004)
+
+        # Upper teeth stay anchored to the skull/maxilla — only appearance scaling applies!
+        if mesh_role == "teeth_upper":
+            return deltas
+
         deltas["jawOpen"] = _tmj_rotate(pts, math.radians(24.0), jaw_w)
         d = zeros(); d[:, 1] -= 0.0095 * jaw_w; deltas["jawForward"] = d
         d = zeros(); d[:, 0] += 0.0090 * jaw_w; deltas["jawLeft"] = d
@@ -554,11 +582,11 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         * outer_face_safe * eye_safe_soft
     )
 
-    # Flatter, wider natural masculine lips (reduces feminine pout while keeping closed lip seam 100% locked!)
-    lip_m_x = ana.smoothstep(ana.MOUTH_HALF_W + 0.003, ana.MOUTH_HALF_W - 0.003, ax) * front * outer_face_safe
+    # Flatter, wider natural masculine lips (reduces feminine pout smoothly without overhanging upper ledge!)
+    lip_m_x = ana.smoothstep(ana.MOUTH_HALF_W + 0.004, ana.MOUTH_HALF_W - 0.004, ax) * front * outer_face_safe
     seam_lock_m = ana.smoothstep(0.0005, 0.0032, np.abs(z - z_lm))
-    lip_m_u = ana.gauss(z, 0.5 * (z_lu + z_lm), 0.0042) * above_slit * lip_m_x
-    lip_m_l = ana.gauss(z, 0.5 * (z_lm + z_ll), 0.0046) * below_slit * lip_m_x
+    lip_m_u = ana.gauss(z, 0.5 * (z_lu + z_lm) + 0.0008, 0.0056) * above_slit * lip_m_x
+    lip_m_l = ana.gauss(z, 0.5 * (z_lm + z_ll), 0.0054) * below_slit * lip_m_x
     mouth_w_m = ana.gauss2(ax, z, ana.MOUTH_HALF_W, ana.MOUTH_Z, 0.015, 0.013) * front * outer_face_safe
 
     # Straight, smooth athletic masculine neck column & broader upper shoulders/trapezius (ZERO cobra-hood neck bulge!)
@@ -577,13 +605,13 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         + 0.0038 * nose_m
         + 0.0024 * radix_m
         + 0.0018 * tip_m
-        + 0.0018 * neck_col * neck_front
+        + 0.0030 * neck_col * neck_front
     )
     d[:, 1] += (
         0.0014 * malar_de
         + 0.0014 * hollow_m
-        + 0.0020 * (lip_m_u + lip_m_l)
-        + 0.0036 * neck_back_m
+        + 0.0011 * (lip_m_u + lip_m_l)
+        + 0.0048 * neck_back_m
     )
     d[:, 0] += sx * (
         0.0020 * temple_m
@@ -595,7 +623,8 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         + 0.0028 * mouth_w_m
         + 0.0018 * nose_m
         + 0.0020 * ala_m
-        + 0.0054 * neck_col * ana.smoothstep(0.012, 0.042, ax)
+        # Male neck column: kept inside the garment collar's own masculine expansion (8.5 / 4.5 / 5.5 mm)
+        + 0.0078 * neck_col * ana.smoothstep(0.012, 0.042, ax)
         + 0.0065 * shoulder_m
     )
     d[:, 0] -= sx * 0.0008 * hollow_m
@@ -610,6 +639,17 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     d[:, 2] += 0.0010 * shoulder_m
     # Refined anatomical Adam's apple (smooth, never spiky!) + muscular SCM/neck relief
     d += 0.50 * d_adams + 0.45 * d_neck_ana
+    # Across the face, the hand-shaped masculine sculpt gives way to the reference-derived one
+    # (male vs female MakeHuman form, see build_reshape_map.py); neck, cranium and lids keep the sculpt.
+    masc_ref = ana.reference_masculine_delta(pts)
+    if masc_ref is not None:
+        d = d * (1.0 - masc_ref[1][:, None]) + masc_ref[0]
+        # Strengthen the male jaw angle & chin subtly without widening/flattening the chin bottom
+        mw = masc_ref[1]
+        jaw_boost = 0.45 + 0.55 * mw
+        d[:, 0] += sx * jaw_boost * (0.0011 * chin_broad + 0.0020 * jaw_m + 0.0010 * mand_cont)
+        d[:, 1] -= jaw_boost * (0.0015 * chin_fwd + 0.0009 * mand_cont)
+        d[:, 2] -= jaw_boost * (0.0005 * jaw_m)
     deltas["morph_masculine"] = d
 
     # 2. morph_feminine: softer lifted brow, higher rounder cheekbones, delicate V-chin, slender neck (never clips teeth/eyes!)
@@ -1024,12 +1064,12 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     # mouthRollUpper / mouthRollLower (rolling lips inward over teeth for "M"/"B"/"P")
     d = zeros()
     d[:, 1] += 0.0075 * upper_lip_w
-    d[:, 2] -= 0.0045 * upper_lip_w
+    d[:, 2] -= 0.0034 * upper_lip_w * lip_meet
     deltas["mouthRollUpper"] = d
 
     d = zeros()
     d[:, 1] += 0.0080 * lower_lip_w
-    d[:, 2] += 0.0052 * lower_lip_w
+    d[:, 2] += 0.0039 * lower_lip_w * lip_meet
     deltas["mouthRollLower"] = d
 
     # mouthShrugUpper / mouthShrugLower (mentalis chin-up / upper-lip lift)
@@ -1102,22 +1142,23 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
 
         # mouthPress: presses upper & lower lips tightly together on this side
         d = zeros()
-        d[:, 2] += (0.0032 * lower_lip_w - 0.0032 * upper_lip_w) * sm
+        d[:, 2] += (0.0032 * lower_lip_w - 0.0032 * upper_lip_w) * sm * lip_meet
         d[:, 1] += 0.0028 * both_lips_w * sm
         deltas[f"mouthPress{side_str}"] = d
 
-        # mouthUpperUp (Levator Labii Superioris): reveals upper teeth ("F", "V", snarl)
+        # mouthUpperUp (Levator Labii Superioris): peels upper lip + inner labial vestibule cleanly over upper teeth!
+        lip_front_mask = ana.smoothstep(-0.066, -0.082, y)
         d = zeros()
-        ul_side = upper_lip_w * sm * ana.smoothstep(0.032, 0.008, ax)
-        d[:, 2] += 0.0082 * ul_side
-        d[:, 1] -= 0.0032 * ul_side
+        ul_side = upper_lip_w * sm * ana.smoothstep(0.032, 0.008, ax) * lip_front_mask
+        d[:, 2] += 0.0078 * ul_side
+        d[:, 1] -= 0.0028 * ul_side
         deltas[f"mouthUpperUp{side_str}"] = d
 
-        # mouthLowerDown (Depressor Labii Inferioris): drops lower lip to show lower teeth
+        # mouthLowerDown (Depressor Labii Inferioris): peels lower lip + inner labial vestibule cleanly over lower gums!
         d = zeros()
-        ll_side = lower_lip_w * sm * ana.smoothstep(0.034, 0.008, ax)
-        d[:, 2] -= 0.0088 * ll_side
-        d[:, 1] -= 0.0028 * ll_side
+        ll_side = lower_lip_w * sm * ana.smoothstep(0.034, 0.008, ax) * lip_front_mask
+        d[:, 2] -= 0.0064 * ll_side
+        d[:, 1] -= 0.0020 * ll_side
         deltas[f"mouthLowerDown{side_str}"] = d
 
     # --- 5. Cheeks & Nose (Buccinator Puff, Cheek Squint, Levator Labii Alaeque Nasi) ---
@@ -1207,6 +1248,91 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     return deltas
 
 
+def _oral_follow_appearance(pts, head_pts, head_deltas, head_outer):
+    """
+    Appearance morphs for the teeth and tongue, fitted to what each morph does to the face they sit in.
+
+    The skin just above the upper lip lies on the maxilla and the skin just below the lower lip on the
+    mandible. Whatever a morph does to those two strips, the dental arches behind them do too: they
+    move forward or back by the same amount and widen or narrow by the same factor; vertically they
+    follow the lip line. Both arches and the tongue take the same fitted move, so the bite never
+    opens or shifts sideways, and it holds for every appearance morph however its shape is produced.
+    """
+    x, y, z = head_pts[:, 0], head_pts[:, 1], head_pts[:, 2]
+    front = (y < -0.045) & (head_outer > 0.5)
+    above = (z > ana.MOUTH_Z + 0.006) & (z < ana.MOUTH_Z + 0.010)
+    below = (z < ana.MOUTH_Z - 0.012) & (z > ana.MOUTH_Z - 0.024)
+    lip_line = front & (np.abs(z - ana.MOUTH_Z) > 0.0005) & (np.abs(z - ana.MOUTH_Z) < 0.006) & (np.abs(x) < 0.012)
+    out = {}
+    strips = [front & band for band in (above, below)]
+    centres = [strip & (np.abs(x) < 0.012) for strip in strips]
+    sides = [strip & (np.abs(x) > 0.012) & (np.abs(x) < 0.032) for strip in strips]
+    if not all(np.any(m) for m in centres + sides) or not np.any(lip_line):
+        return out
+    for key, d in head_deltas.items():
+        if not key.startswith("morph_"):
+            continue
+        widen = float(np.mean([np.sum(d[m, 0] * x[m]) / np.sum(x[m] * x[m]) for m in sides]))
+        delta = np.zeros_like(pts)
+        delta[:, 0] = pts[:, 0] * widen
+        delta[:, 1] = float(np.mean([d[m, 1].mean() for m in centres]))
+        delta[:, 2] = d[lip_line, 2].mean()
+        out[key] = delta
+    return out
+
+
+def _keep_skin_off_teeth(head_pts, head_deltas, head_outer, teeth_obj, role, max_weight=1.4, margin=0.0012):
+    """
+    Stop expressions from pushing the lips and the skin around them through the teeth and gums.
+
+    Lip rolls and presses (and the P / B / M / F visemes built from them) slide a lip and the fold next
+    to it straight back, further than the few millimetres of flesh that lie over the gum there. For
+    every expression key, the skin is posed at `max_weight` next to the dental arch (`role`:
+    "teeth_upper" or "teeth_lower") in the same pose; whatever ends up inside it, or closer than
+    `margin`, is moved back out in front of it, and the key's delta is shortened accordingly.
+    Edits `head_deltas` in place.
+    """
+    from mathutils.bvhtree import BVHTree
+
+    teeth_pts = _get_base_coords(teeth_obj)
+    teeth_deltas = compute_facial_muscle_deltas(teeth_pts, is_head=False, mesh_role=role)
+    polys = [tuple(poly.vertices) for poly in teeth_obj.data.polygons]
+    z_lo, z_hi = (ana.MOUTH_Z - 0.004, ana.MOUTH_Z + 0.034) if role == "teeth_upper" else (-0.088, ana.MOUTH_Z + 0.004)
+    region = np.flatnonzero((head_outer > 0.5) & (head_pts[:, 1] < -0.050) & (np.abs(head_pts[:, 0]) < 0.036)
+                            & (head_pts[:, 2] > z_lo) & (head_pts[:, 2] < z_hi))
+    arch_axis_y = -0.045  # skin is pushed straight away from a vertical axis inside the dental arch
+
+    def push_out(bvh, p):
+        """Distance to move point p outward so it clears the arch by `margin` (0 if it already does)."""
+        out = Vector((p.x, p.y - arch_axis_y, 0.0)).normalized()
+        hit = bvh.ray_cast(p, out, 0.03)
+        if hit[0] is not None:
+            return out, hit[3] + margin                     # inside: out through the surface in front of it
+        near = bvh.find_nearest(p, margin)
+        return out, (margin - near[3] if near[0] is not None else 0.0)
+
+    # Skin that touches the arch already at rest is not this function's business
+    rest_bvh = BVHTree.FromPolygons([tuple(q) for q in teeth_pts], polys)
+    region = np.array([vi for vi in region if push_out(rest_bvh, Vector(head_pts[vi]))[1] <= 1e-5], dtype=np.int64)
+
+    fixed = {}
+    for name, delta in head_deltas.items():
+        if name.startswith("morph_") or float(np.max(np.abs(delta[region]))) < 3e-4:
+            continue
+        posed = teeth_pts + max_weight * teeth_deltas[name] if name in teeth_deltas else teeth_pts
+        bvh = rest_bvh if posed is teeth_pts else BVHTree.FromPolygons([tuple(q) for q in posed], polys)
+        moved = 0
+        for vi in region:
+            out, push = push_out(bvh, Vector(head_pts[vi] + max_weight * delta[vi]))
+            if push > 1e-5:
+                delta[vi] += np.array(out * push) / max_weight
+                moved += 1
+        if moved:
+            fixed[name] = moved
+    if fixed:
+        print(f"  Avatar_Head: kept skin off {teeth_obj.name} in", ", ".join(f"{k} ({n})" for k, n in fixed.items()))
+
+
 def build_all_blendshapes():
     head = bpy.data.objects.get("Avatar_Head")
     if not head:
@@ -1223,11 +1349,13 @@ def build_all_blendshapes():
         ("FacialHair_Beard_Trimmed", True, "head"),
         ("FacialHair_Beard_Goatee", True, "head"),
         ("FacialHair_Beard_Stubble", True, "head"),
+        ("Avatar_Teeth_Upper", False, "teeth_upper"),
         ("Avatar_Teeth_Lower", False, "teeth_lower"),
         ("Avatar_Tongue", False, "tongue"),
         ("Avatar_Garment", True, "garment"),
     ]
 
+    head_fit = None  # (base points, morph deltas, outer-skin mask) of Avatar_Head, for the oral meshes
     for obj_name, is_head_like, role in sync_targets:
         obj = bpy.data.objects.get(obj_name)
         if not obj or obj.type != 'MESH':
@@ -1501,6 +1629,16 @@ def build_all_blendshapes():
         else:
             deltas = compute_facial_muscle_deltas(base_pts, is_head=is_head_like, mesh_role=role, outer_safe_mask=outer_safe)
 
+        if obj_name == "Avatar_Head":
+            for teeth_name, teeth_role in (("Avatar_Teeth_Upper", "teeth_upper"), ("Avatar_Teeth_Lower", "teeth_lower")):
+                teeth_obj = bpy.data.objects.get(teeth_name)
+                if teeth_obj is not None:
+                    _keep_skin_off_teeth(base_pts, deltas, outer_safe, teeth_obj, teeth_role)
+            head_fit = (base_pts, deltas, outer_safe)
+        elif role in ("teeth_upper", "teeth_lower", "tongue") and head_fit is not None:
+            # Replaces the hand-set arch scaling: teeth and tongue follow the jaw the face actually has
+            deltas.update(_oral_follow_appearance(base_pts, *head_fit))
+
         _ensure_basis_key(obj)
         added = 0
         for sk_name, delta in deltas.items():
@@ -1520,7 +1658,7 @@ def build_all_blendshapes():
         "Avatar_Ear_L", "Avatar_Ear_R",
         "Avatar_Eyebrows", "Avatar_Eyelashes", "Avatar_TearLine",
         "FacialHair_Beard_Trimmed", "FacialHair_Beard_Goatee", "FacialHair_Beard_Stubble",
-        "Avatar_Teeth_Lower", "Avatar_Tongue", "Avatar_Garment",
+        "Avatar_Teeth_Upper", "Avatar_Teeth_Lower", "Avatar_Tongue", "Avatar_Garment",
     ):
         obj = bpy.data.objects.get(obj_name)
         if not obj or not obj.data.shape_keys:

@@ -153,12 +153,26 @@ def ensure_collection(name, parent=None):
 # ---------------------------------------------------------------------------
 # 1. Head, Neck & Upper Bust Mesh (Clean Smooth Eyelids + Oral Cavity)
 # ---------------------------------------------------------------------------
-def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
+def build_head_bust_mesh(col_avatar, n_cols=160, n_rows=164):
     angles = ana.theta_grid_nonuniform(n_cols)
     v_vals = np.linspace(0.0, 1.0, n_rows)
 
     TH, VV = np.meshgrid(angles, v_vals)
     X, Y, Z = ana.evaluate_head_surface(TH, VV)
+
+    # Smoothly align the single mouth-slit grid row `r_mouth` onto the exact curved stomion line zm(x)
+    # BEFORE building faces so the mouth slit follows ONE continuous constant-row edge chain
+    # (100% eliminates staircase notches, folded triangles & corner spikes during smiles/speech!).
+    c_mid = n_cols // 2
+    r_mouth = int(np.argmin(np.abs(Z[:, c_mid] - ana.MOUTH_Z)))
+    front_row = Y[r_mouth, :] < -0.045
+    ax_row = np.abs(X[r_mouth, :])
+    _, zm_row, _ = ana.mouth_lip_bounds(np.minimum(ax_row, ana.MOUTH_HALF_W))
+    wx_mouth = ana.smoothstep(ana.MOUTH_HALF_W + 0.016, ana.MOUTH_HALF_W - 0.002, ax_row) * front_row.astype(np.float64)
+    dz_mouth = (zm_row - Z[r_mouth, :]) * wx_mouth
+    row_ids = np.arange(n_rows, dtype=np.float64)[:, None]
+    wr_mouth = np.exp(-0.5 * (((row_ids - r_mouth) / 3.8) ** 2))
+    Z = Z + wr_mouth * dz_mouth[None, :]
 
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
@@ -168,6 +182,22 @@ def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
         for c in range(n_cols):
             verts_grid[r][c] = bm.verts.new((float(X[r, c]), float(Y[r, c]), float(Z[r, c])))
 
+    # Create a clean split seam strictly along row `r_mouth` between left & right mouth corners:
+    # interior slit columns get separate upper-lip and lower-lip vertices meeting at two shared corner vertices!
+    slit_cols = [
+        c for c in range(n_cols)
+        if Y[r_mouth, c] < -0.055 and abs(X[r_mouth, c]) < (ana.MOUTH_HALF_W - 0.0012)
+    ]
+    slit_col_set = set(slit_cols)
+    verts_mouth_lower = {}
+    for c in slit_cols:
+        vu = verts_grid[r_mouth][c]
+        _, zm_c, _ = ana.mouth_lip_bounds(min(abs(vu.co.x), ana.MOUTH_HALF_W))
+        zm_f = float(zm_c)
+        vu.co.z = zm_f + 0.00005
+        vu.co.y += 0.0003
+        verts_mouth_lower[c] = bm.verts.new((vu.co.x, vu.co.y, zm_f - 0.00005))
+
     crown_v = bm.verts.new((0.0, 0.008, ana.HEAD_TOP_Z))
 
     u_cols = np.linspace(0.0, 1.0, n_cols + 1)
@@ -175,13 +205,22 @@ def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
 
     eye_faces_L = []
     eye_faces_R = []
-    mouth_faces = []
+    nostril_faces_L = []
+    nostril_faces_R = []
 
     for r in range(n_rows - 2):
         for c in range(n_cols):
             cn = (c + 1) % n_cols
-            v00, v01 = verts_grid[r][c], verts_grid[r][cn]
-            v11, v10 = verts_grid[r + 1][cn], verts_grid[r + 1][c]
+            v00 = verts_grid[r][c]
+            v01 = verts_grid[r][cn]
+            # Row directly BELOW the mouth slit connects to `verts_mouth_lower` along its top edge;
+            # Row directly ABOVE (`r == r_mouth`) connects to `verts_grid[r_mouth]` along its bottom edge!
+            if r == r_mouth - 1:
+                v10 = verts_mouth_lower.get(c, verts_grid[r + 1][c])
+                v11 = verts_mouth_lower.get(cn, verts_grid[r + 1][cn])
+            else:
+                v10 = verts_grid[r + 1][c]
+                v11 = verts_grid[r + 1][cn]
 
             co = (v00.co + v01.co + v11.co + v10.co) * 0.25
             ax = abs(co.x)
@@ -195,11 +234,13 @@ def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
                 if (float(zl) + 0.0006) < co.z < (float(zu) - 0.0006):
                     in_eye = True
 
-            in_mouth = False
-            if is_front and ax < (ana.MOUTH_HALF_W - 0.0020):
-                _, zm, _ = ana.mouth_lip_bounds(ax)
-                if abs(co.z - float(zm)) < 0.0016:
-                    in_mouth = True
+            # Select inner nostril opening faces on underside of nose (preserves solid center columella & alar wings!)
+            in_nostril = False
+            if is_front and co.y < -0.086 and 0.0024 < ax < 0.0094 and -0.0206 < co.z < -0.0138:
+                ndx = (ax - 0.0057) * 0.88 + (co.z + 0.0170) * 0.47
+                ndz = -(ax - 0.0057) * 0.47 + (co.z + 0.0170) * 0.88
+                if (ndx / 0.0033) ** 2 + (ndz / 0.0022) ** 2 < 1.0:
+                    in_nostril = True
 
             f = bm.faces.new((v00, v01, v11, v10))
             f.smooth = True
@@ -211,8 +252,8 @@ def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
 
             if in_eye:
                 (eye_faces_L if co.x > 0 else eye_faces_R).append(f)
-            elif in_mouth:
-                mouth_faces.append(f)
+            elif in_nostril:
+                (nostril_faces_L if co.x > 0 else nostril_faces_R).append(f)
 
     # Crown cap
     top_r = n_rows - 2
@@ -339,48 +380,122 @@ def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
     carve_eyelid_socket(eye_faces_R, -1.0)
 
     # -----------------------------------------------------------------------
-    # Carve Mouth Slit & Deep Oral Cavity
+    # Carve Real 3D Teardrop Nostrils & Deep Recessed Nasal Cavities (Vestibules)
     # -----------------------------------------------------------------------
-    if mouth_faces:
-        bmesh.ops.delete(bm, geom=mouth_faces, context='FACES')
+    def carve_nostril_cavity(nostril_faces, side_sign):
+        if not nostril_faces:
+            return
+        bmesh.ops.delete(bm, geom=nostril_faces, context='FACES')
+        bm.edges.ensure_lookup_table()
+        b_edges = []
+        for e in bm.edges:
+            if e.is_boundary:
+                mid = 0.5 * (e.verts[0].co + e.verts[1].co)
+                if mid.y < -0.082 and -0.0235 < mid.z < -0.0110 and 0.0008 < (mid.x * side_sign) < 0.0135:
+                    b_edges.append(e)
+        if not b_edges:
+            return
+
+        b_verts = list({v for e in b_edges for v in e.verts})
+        # Gently smooth the rim loop into a clean organic teardrop aperture
+        for _ in range(2):
+            new_pos = {}
+            for v in b_verts:
+                nbrs = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+                if len(nbrs) == 2:
+                    new_pos[v] = v.co * 0.56 + (nbrs[0].co + nbrs[1].co) * 0.22
+            for v, p in new_pos.items():
+                v.co = p
+
+        # Compute centroid of nostril opening for clean concentric cavity extrusion up & back into nose
+        ctr = sum((v.co for v in b_verts), Vector((0.0, 0.0, 0.0))) / max(len(b_verts), 1)
+        cur_edges = b_edges
+        # 4 inward rings: rounded outer alar skin lip -> dark vestibule -> deep nasal passage -> sealed vault
+        cavity_rings = [
+            # (dy_back, dz_up, shrink, dx_inward, mat_idx)
+            (0.0016, 0.0015, 0.88, -0.0002, 0),  # rounded outer alar rim turning into nostril (skin)
+            (0.0036, 0.0034, 0.78, -0.0004, 1),  # dark nasal vestibule entrance (mucosa)
+            (0.0052, 0.0046, 0.62, -0.0006, 1),  # deep nasal cavity interior
+            (0.0034, 0.0030, 0.34, -0.0004, 1),  # upper inner nasal vault
+        ]
+        cur_ctr = ctr.copy()
+        for dy_b, dz_u, shrink, dx_in, mat_idx in cavity_rings:
+            res = bmesh.ops.extrude_edge_only(bm, edges=cur_edges)
+            new_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
+            new_edges = [g for g in res["geom"] if isinstance(g, bmesh.types.BMEdge)]
+            new_faces = [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]
+            for f in new_faces:
+                f.smooth = True
+                f.material_index = mat_idx
+            next_ctr = cur_ctr + Vector((side_sign * dx_in, dy_b, dz_u))
+            for v in new_verts:
+                rel = v.co - cur_ctr
+                v.co = next_ctr + Vector((rel.x * shrink, rel.y * shrink, rel.z * shrink))
+            cur_ctr = next_ctr
+            cur_edges = new_edges
+
+        # Seal inner roof of nasal cavity watertight!
+        try:
+            res_cap = bmesh.ops.contextual_create(bm, geom=cur_edges)
+            ngons = [f for f in res_cap.get("faces", []) if len(f.verts) > 4]
+            if ngons:
+                res_tri = bmesh.ops.triangulate(bm, faces=ngons)
+                for f in res_tri.get("faces", []):
+                    f.smooth = True
+                    f.material_index = 1
+            for f in res_cap.get("faces", []):
+                if f.is_valid:
+                    f.smooth = True
+                    f.material_index = 1
+        except Exception:
+            pass
+
+    carve_nostril_cavity(nostril_faces_L, +1.0)
+    carve_nostril_cavity(nostril_faces_R, -1.0)
+
+    # -----------------------------------------------------------------------
+    # Extrude Deep Oral Cavity From the Clean Zero-Staircase Conformal Lip Slit!
+    # -----------------------------------------------------------------------
+    if slit_cols:
         bm.edges.ensure_lookup_table()
         mouth_b_edges = []
         for e in bm.edges:
             if e.is_boundary:
                 mid = 0.5 * (e.verts[0].co + e.verts[1].co)
-                if mid.y < -0.050 and -0.055 < mid.z < -0.025 and abs(mid.x) < ana.MOUTH_HALF_W + 0.008:
+                if mid.y < -0.050 and -0.052 < mid.z < -0.024 and abs(mid.x) < ana.MOUTH_HALF_W + 0.006:
                     mouth_b_edges.append(e)
 
         if mouth_b_edges:
-            mb_verts = list({v for e in mouth_b_edges for v in e.verts})
-            for v in mb_verts:
-                ax = abs(v.co.x)
-                _, zm, _ = ana.mouth_lip_bounds(min(ax, ana.MOUTH_HALF_W))
-                # Press upper & lower lip contact margins together so Subsurf stays 100% sealed at rest!
-                offset = 0.00005 if v.co.z >= float(zm) else -0.00005
-                v.co.z = float(zm) + offset
-                v.co.y += 0.0004
-
             cur_edges = mouth_b_edges
+            # Asymmetric anatomical oral vestibule rings: (dy_back, z_exp_upper, z_exp_lower, x_sc)
+            # Ring 0: tight wet-dry lip border (keeps skin/lip mat for seamless closed-mouth seal)
+            # Ring 1: inner labial mucosa curving UP into upper vestibule & DOWN behind lower lip (clears gums!)
+            # Ring 2: deep gingivolabial sulcus BELOW the lower gum root so floor NEVER slices across lower gums!
+            # Ring 3: rear pharynx cavity wall
             oral_rings = [
-                (0.0030, 0.00010, 0.97),  # tight inner lip seal (prevents Subsurf gap!)
-                (0.0055, 0.0062,  0.96),  # inner wet lip vestibule hugging right in front of gums
-                (0.0165, 0.0128,  1.00),  # oral cavity wrapping snugly around teeth/tongue
-                (0.0265, 0.0145,  0.88),  # rear pharynx wall
+                (0.0022, 0.00008, 0.00008, 0.988),
+                (0.0105, 0.0095,  0.0155,  0.955),
+                (0.0100, 0.0155,  0.0235,  0.910),
+                (0.0200, 0.0170,  0.0210,  0.840),
             ]
-            for dy_back, z_exp, x_sc in oral_rings:
+            for ring_i, (dy_back, z_exp_up, z_exp_dn, x_sc) in enumerate(oral_rings):
                 res = bmesh.ops.extrude_edge_only(bm, edges=cur_edges)
                 new_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
                 new_edges = [g for g in res["geom"] if isinstance(g, bmesh.types.BMEdge)]
                 new_faces = [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]
                 for f in new_faces:
                     f.smooth = True
-                    # Assign inner mouth lining (rings past lip seal) to dark oral cavity material (slot 1)!
-                    if dy_back >= 0.009:
+                    # Assign warm moist oral-mucosa material immediately past the wet-dry lip border (ring 1+)
+                    # so inner lower/upper lip NEVER renders with the dark matte skin lip-seam texture!
+                    if ring_i >= 1:
                         f.material_index = 1
                 for v in new_verts:
-                    _, zm, _ = ana.mouth_lip_bounds(min(abs(v.co.x), ana.MOUTH_HALF_W))
+                    ax_v = min(abs(v.co.x), ana.MOUTH_HALF_W)
+                    _, zm, _ = ana.mouth_lip_bounds(ax_v)
                     sign_z = 1.0 if v.co.z >= float(zm) else -1.0
+                    # Taper vertical vestibule expansion gently toward mouth corners so cheeks never bulge/clip
+                    corner_t = 0.28 + 0.72 * float(ana.smoothstep(ana.MOUTH_HALF_W, 0.006, ax_v))
+                    z_exp = (z_exp_up if sign_z > 0.0 else z_exp_dn) * corner_t
                     v.co.y += dy_back
                     v.co.z = float(zm) + sign_z * max(abs(v.co.z - float(zm)), z_exp)
                     v.co.x *= x_sc
@@ -398,19 +513,20 @@ def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
             except Exception:
                 pass
 
-    # Smooth outer facial planes AND outer vermilion lip pillows gently (protecting only the exact lip slit & lid rim!)
+    # Smooth outer facial planes gently while preserving crisp sculpted eyelid, nostril & lip pillow contours!
     smooth_verts = []
     for v in bm.verts:
         if v.is_boundary:
             continue
         ax = abs(v.co.x)
         near_lid_rim = (ana.EYE_INNER_X - 0.002 < ax < ana.EYE_OUTER_X + 0.002) and (0.013 < v.co.z < 0.029) and v.co.y < -0.055
-        _, z_slit, _ = ana.mouth_lip_bounds(min(ax, ana.MOUTH_HALF_W))
-        near_lip_slit = (ax < ana.MOUTH_HALF_W + 0.002) and (abs(v.co.z - float(z_slit)) < 0.0020) and v.co.y < -0.055
-        if not near_lid_rim and not near_lip_slit:
+        near_nostril = (ax < 0.0125) and (-0.022 < v.co.z < -0.004) and v.co.y < -0.080
+        z_lu_s, _, z_ll_s = ana.mouth_lip_bounds(min(ax, ana.MOUTH_HALF_W))
+        near_lips = (ax < ana.MOUTH_HALF_W + 0.004) and (float(z_ll_s) - 0.003 < v.co.z < float(z_lu_s) + 0.003) and v.co.y < -0.058
+        if not near_lid_rim and not near_nostril and not near_lips:
             smooth_verts.append(v)
-    bmesh.ops.smooth_vert(bm, verts=smooth_verts, factor=0.35, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-    bmesh.ops.smooth_vert(bm, verts=smooth_verts, factor=0.22, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bmesh.ops.smooth_vert(bm, verts=smooth_verts, factor=0.30, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bmesh.ops.smooth_vert(bm, verts=smooth_verts, factor=0.18, use_axis_x=True, use_axis_y=True, use_axis_z=True)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
@@ -431,49 +547,45 @@ def build_head_bust_mesh(col_avatar, n_cols=128, n_rows=124):
 # ---------------------------------------------------------------------------
 def build_ears(col_avatar):
     """
-    Build realistic 3D human ears (auricle/pinna) with:
-      - Authentic C-shaped ear silhouette (full superior helix, tapered mid-waist,
-        soft fleshy earlobe at bottom-front, flush anterior cheek attachment)
+    Build realistic 3D human ears (auricle/pinna) seated cleanly over the cranial auditory recess:
+      - Authentic classical human ear proportions (~56mm tall x ~30mm wide, brow-to-nose-base alignment)
       - Rolled 3D outer Helix rim + Crus of Helix curving into the upper concha
       - Recessed Scapha groove & Triangular Fossa
-      - Y-shaped Antihelix (main stem + superior & inferior crura)
-      - Deep Concha bowl & recessed external ear canal (meatus)
+      - Crisp Y-shaped Antihelix (main stem + superior & inferior crura)
+      - Deep Concha bowl & recessed external ear canal (meatus) clearing the skull cleanly (ZERO skull poke-through!)
       - Distinct Tragus, Antitragus & Intertragic Notch
-      - Full 3D posterior thickness smoothly embedded into the side of the skull
-      - Clean planar [0..1]^2 UV coordinates matching dedicated ear_albedo.png!
+      - Soft naturally attached rounded earlobe (zero protruding stub!)
+      - Clean planar [0..1]^2 UV coordinates matching dedicated ear_albedo.png & ear_normal.png!
     """
     objs = []
 
     def ear_outline_radius(ang):
         """
-        Return normalized (ry_scale, rz_scale) silhouette shape in ear-local (y, z)
-        where +y = posterior (back of ear), -y = anterior (attached to face), +z = up.
+        Return (ry_scale, rz_scale) silhouette in ear-local (y, z)
+        where +y = posterior (back of ear), -y = anterior (attached to cheek), +z = up.
         ang = 0 is +y (posterior), pi/2 is +z (top), pi is -y (front/tragus), 3pi/2 is -z (lobe).
         """
         ca, sa = math.cos(ang), math.sin(ang)
-        # Base anatomical proportions (~54mm tall, ~29mm front-to-back)
-        # Wider posteriorly & superiorly, tucked anteriorly where ear joins cheek
-        ry_pos = 0.0175
-        ry_ant = 0.0108
-        ry = ry_pos if ca >= 0.0 else ry_ant
-        rz_top = 0.0285
-        rz_bot = 0.0245
-        rz = rz_top if sa >= 0.0 else rz_bot
+        # Smooth continuous blend between anterior & posterior radii (no C1 jump at ca=0!)
+        w_pos = ana.smoothstep(-0.25, 0.25, ca)
+        ry = 0.0112 * (1.0 - w_pos) + 0.0180 * w_pos
+        w_top = ana.smoothstep(-0.25, 0.25, sa)
+        rz = 0.0255 * (1.0 - w_top) + 0.0290 * w_top
 
-        # Fuller rounded superior-posterior helix sweep (ang ~ 0.35*pi .. 0.65*pi)
-        top_full = math.exp(-0.5 * (((ang - 0.42 * math.pi) / 0.55) ** 2))
-        ry += 0.0022 * top_full
-        rz += 0.0018 * top_full
+        # Classic full rounded superior-posterior helix sweep
+        top_full = math.exp(-0.5 * (((ang - 0.40 * math.pi) / 0.56) ** 2))
+        ry += 0.0020 * top_full
+        rz += 0.0014 * top_full
 
-        # Subtle natural waist narrowing along lower-back edge (ang ~ 1.85*pi / -0.15*pi)
+        # Gentle anatomical taper from mid-posterior down into the rounded earlobe
         ang_w = ((ang + math.pi) % (2.0 * math.pi)) - math.pi
-        waist = math.exp(-0.5 * (((ang_w + 0.28 * math.pi) / 0.36) ** 2))
-        ry -= 0.0032 * waist
+        lower_taper = math.exp(-0.5 * (((ang_w + 0.32 * math.pi) / 0.42) ** 2))
+        ry -= 0.0042 * lower_taper
 
-        # Soft rounded pendulous earlobe at bottom-anterior (ang ~ 1.44*pi)
-        lobe = math.exp(-0.5 * (((ang - 1.44 * math.pi) / 0.38) ** 2))
-        rz += 0.0024 * lobe
-        ry -= 0.0018 * lobe
+        # Soft rounded attached earlobe at bottom-anterior (never pointy or sticking backward!)
+        lobe = math.exp(-0.5 * (((ang - 1.48 * math.pi) / 0.36) ** 2))
+        rz += 0.0018 * lobe
+        ry -= 0.0012 * lobe
         return ry, rz
 
     def g2(y, z, my, mz, sy, sz):
@@ -501,43 +613,47 @@ def build_ears(col_avatar):
     # Anatomical feature polylines in normalized ear-local (ny, nz) coords:
     # ny in [-1 (front/cheek), +1 (back/helix)], nz in [-1 (earlobe), +1 (top helix)]
     helix_curve = [
-        (-0.28,  0.14),  # crus of helix inside upper concha
-        (-0.56,  0.46),  # anterior ascending helix root (tucked safely behind cheek attachment!)
+        (-0.24,  0.14),  # crus of helix sweeping into upper concha
+        (-0.54,  0.46),  # anterior ascending helix root
         (-0.34,  0.80),  # supero-anterior arch
-        ( 0.10,  0.94),  # apex of superior helix
-        ( 0.64,  0.76),  # supero-posterior curve
+        ( 0.12,  0.94),  # apex of superior helix
+        ( 0.66,  0.76),  # supero-posterior curve
         ( 0.88,  0.22),  # mid-posterior helix
-        ( 0.78, -0.34),  # lower-posterior helix tail
-        ( 0.38, -0.76),  # fades smoothly into earlobe
+        ( 0.72, -0.34),  # lower-posterior helix tail
+        ( 0.32, -0.74),  # merges smoothly into rounded earlobe
     ]
     antihelix_stem = [
-        ( 0.14, -0.46),  # antitragus junction
-        ( 0.42, -0.18),  # lower antihelix ridge
-        ( 0.48,  0.16),  # mid antihelix ridge
-        ( 0.28,  0.50),  # bifurcation point -> superior crus
+        ( 0.14, -0.44),  # antitragus junction
+        ( 0.40, -0.16),  # lower antihelix ridge
+        ( 0.46,  0.18),  # mid antihelix ridge
+        ( 0.28,  0.50),  # bifurcation -> superior crus
         ( 0.04,  0.72),  # superior crus top
     ]
     antihelix_inf_crus = [
-        ( 0.34,  0.36),  # bifurcation
-        (-0.04,  0.46),  # inferior crus curving anteriorly under helix
-        (-0.42,  0.42),
+        ( 0.32,  0.38),  # bifurcation
+        (-0.04,  0.48),  # inferior crus curving anteriorly under helix
+        (-0.40,  0.42),
     ]
     scapha_curve = [
-        (-0.22,  0.74),
-        ( 0.32,  0.74),
+        (-0.20,  0.74),
+        ( 0.34,  0.74),
         ( 0.66,  0.40),
-        ( 0.70, -0.04),
-        ( 0.56, -0.42),
+        ( 0.68, -0.02),
+        ( 0.52, -0.38),
     ]
 
+    ear_wy_c = 0.0110
+    ear_wz_c = 0.0075
+    tilt = math.radians(-14.0)
+
     for side_name, sx in [("Avatar_Ear_L", +1.0), ("Avatar_Ear_R", -1.0)]:
-        nu, nv = 44, 22
+        nu, nv = 56, 28
         bm = bmesh.new()
         uv_layer = bm.loops.layers.uv.new("UVMap")
         verts = [[None] * nu for _ in range(nv)]
 
-        # Front surface (rv in 0..0.72), rolled outer helix edge (0.72..0.84),
-        # back of auricle curving cleanly into skull (0.84..1.00)
+        # Front surface (rv in 0..0.74), rolled outer helix rim (0.74..0.85),
+        # back of auricle curving cleanly into mastoid/skull (0.85..1.00)
         for iv in range(nv):
             rv = iv / (nv - 1)
             for iu in range(nu):
@@ -545,119 +661,109 @@ def build_ears(col_avatar):
                 ca, sa = math.cos(ang), math.sin(ang)
                 ry, rz = ear_outline_radius(ang)
 
-                if rv <= 0.76:
-                    # Front face: radius grows 0.06 -> 1.00 smoothly
-                    rad = 0.06 + 0.94 * (rv / 0.76)
+                if rv <= 0.74:
+                    rad = 0.05 + 0.95 * (rv / 0.74)
                     is_back = 0.0
-                elif rv <= 0.86:
-                    # Rolled outer thickness around the rim
-                    t_rim = (rv - 0.76) / 0.10
-                    rad = 1.00 + 0.025 * math.sin(math.pi * t_rim)
+                elif rv <= 0.85:
+                    t_rim = (rv - 0.74) / 0.11
+                    rad = 1.00 + 0.022 * math.sin(math.pi * t_rim)
                     is_back = 0.5 * t_rim
                 else:
-                    # Posterior surface tucking back into the mastoid/skull
-                    t_bk = (rv - 0.86) / 0.14
-                    rad = 1.00 - 0.62 * (t_bk ** 1.15)
+                    t_bk = (rv - 0.85) / 0.15
+                    rad = 1.00 - 0.64 * (t_bk ** 1.15)
                     is_back = 0.5 + 0.5 * t_bk
 
                 ly = rad * ry * ca
                 lz = rad * rz * sa
 
-                # Normalized ear-local coords (ny in [-1, 1], nz in [-1, 1]) for anatomical relief
-                ny = ly / 0.0175
-                nz = lz / 0.0275
+                ny = ly / 0.0180
+                nz = lz / 0.0285
 
-                # Front-side anatomical sculpting (fades smoothly to back of ear)
-                front_w = max(0.0, 1.0 - is_back * 1.45)
+                # Natural backward tilt (~14 degrees)
+                ly_t = ly * math.cos(tilt) - lz * math.sin(tilt)
+                lz_t = ly * math.sin(tilt) + lz * math.cos(tilt)
+                wy = ear_wy_c + ly_t
+                wz = ear_wz_c + lz_t
 
-                # 1. Auriculocephalic angle: anterior edge (-ny) embeds flush into head,
-                #    posterior ear (+ny) flares naturally outward ~14-16mm!
-                base_flare = 0.0008 + 0.0125 * max(0.0, (ny + 0.58) / 1.58) ** 1.15
-                base_flare -= 0.0016 * max(0.0, nz - 0.45)
+                # Local cranial surface X at this (wy, wz) so ear hugs skull anatomy cleanly everywhere!
+                x_skull = 0.0680 - 0.0016 * ((wy - 0.010) / 0.015) + 0.0014 * ((wz - 0.008) / 0.025)
 
-                # Smoothly attenuate anterior relief near cheek attachment (ny < -0.52) so NO flap
-                # or vertical crease ever pokes out in front of the upper ear!
-                ant_clear = ana.smoothstep(-0.78, -0.32, ny)
+                # 1. Natural auriculocephalic angle (~23 deg): tucked flush anteriorly, ~11mm posterior flare,
+                #    tapering neatly inward at the earlobe & upper helix (zero jug-ear or sticking-out lobe!)
+                lobe_tuck = ana.smoothstep(-0.30, -0.88, nz)
+                top_tuck  = ana.smoothstep(0.45, 0.96, nz)
+                base_flare = (0.0012 + 0.0110 * (max(0.0, (ny + 0.55) / 1.55) ** 1.12)) * (1.0 - 0.42 * lobe_tuck - 0.18 * top_tuck)
 
-                # 2. Curled outer Helix rim (crisp rolled 3D rim along top & back, fading smoothly into lobe)
+                ant_clear = ana.smoothstep(-0.75, -0.28, ny)
+
+                # 2. Rolled tubular outer Helix rim + Crus of Helix
                 d_hel, t_hel = dist_to_polyline(ny, nz, helix_curve)
-                helix_env = (0.55 + 0.45 * math.sin(math.pi * min(t_hel * 1.05, 0.98))) * (1.0 - 0.65 * max(0.0, t_hel - 0.74) / 0.26)
-                helix_h = 0.0056 * math.exp(-0.5 * ((d_hel / 0.14) ** 2)) * helix_env * (0.20 + 0.80 * ant_clear)
+                helix_env = (0.55 + 0.45 * math.sin(math.pi * min(t_hel * 1.04, 0.98))) * (1.0 - 0.72 * max(0.0, t_hel - 0.70) / 0.30)
+                helix_h = 0.0046 * math.exp(-0.5 * ((d_hel / 0.125) ** 2)) * helix_env * (0.25 + 0.75 * ant_clear)
 
-                # 3. Recessed Scapha groove tucked sharply inside the outer helix rim
+                # 3. Crisp recessed Scapha groove tucked behind outer helix rim
                 d_sca, _ = dist_to_polyline(ny, nz, scapha_curve)
-                scapha_d = -0.0038 * math.exp(-0.5 * ((d_sca / 0.14) ** 2))
+                scapha_d = -0.0034 * math.exp(-0.5 * ((d_sca / 0.125) ** 2))
 
                 # 4. Crisp Y-shaped Antihelix ridge (main stem + superior & inferior crura)
                 d_ah1, _ = dist_to_polyline(ny, nz, antihelix_stem)
                 d_ah2, _ = dist_to_polyline(ny, nz, antihelix_inf_crus)
                 antihelix_h = (
-                    0.0046 * math.exp(-0.5 * ((d_ah1 / 0.15) ** 2))
-                    + 0.0034 * math.exp(-0.5 * ((d_ah2 / 0.14) ** 2))
+                    0.0042 * math.exp(-0.5 * ((d_ah1 / 0.135) ** 2))
+                    + 0.0032 * math.exp(-0.5 * ((d_ah2 / 0.125) ** 2))
                 )
 
                 # 5. Triangular Fossa (distinct pocket between superior & inferior crura)
-                tri_fossa = -0.0032 * g2(ny, nz, -0.08, 0.56, 0.20, 0.13)
+                tri_fossa = -0.0030 * g2(ny, nz, -0.08, 0.56, 0.18, 0.12)
 
-                # 6. Deep Concha Bowl & Recessed External Ear Canal (meatus)
-                concha_bowl = -0.0078 * g2(ny, nz, -0.10, -0.04, 0.28, 0.32)
-                ear_canal   = -0.0068 * g2(ny, nz, -0.34, -0.14, 0.16, 0.16)
+                # 6. Deep Concha Bowl & Recessed External Ear Canal (sits inside cranial ear_recess — zero skull clip!)
+                concha_bowl = -0.0056 * g2(ny, nz, -0.08, -0.04, 0.27, 0.30)
+                ear_canal   = -0.0058 * g2(ny, nz, -0.32, -0.14, 0.14, 0.15)
 
-                # 7. Distinct Tragus (projecting cartilage flap in front of canal) & Antitragus + Intertragic Notch
-                tragus     = 0.0044 * g2(ny, nz, -0.58, -0.14, 0.15, 0.17)
-                antitragus = 0.0034 * g2(ny, nz,  0.02, -0.44, 0.16, 0.13)
-                inter_not  = -0.0032 * g2(ny, nz, -0.28, -0.46, 0.13, 0.11)
+                # 7. Distinct Tragus (shielding canal), Antitragus & Intertragic Notch
+                tragus     = 0.0042 * g2(ny, nz, -0.58, -0.14, 0.14, 0.16)
+                antitragus = 0.0030 * g2(ny, nz,  0.02, -0.42, 0.15, 0.12)
+                inter_not  = -0.0028 * g2(ny, nz, -0.26, -0.44, 0.12, 0.10)
 
-                # 8. Soft plump rounded Earlobe (lobule)
-                lobe_pad = 0.0036 * g2(ny, nz, -0.04, -0.78, 0.36, 0.23)
+                # 8. Soft plump rounded attached Earlobe
+                lobe_pad = 0.0024 * g2(ny, nz, -0.06, -0.76, 0.34, 0.22)
 
                 front_relief = (
                     helix_h + scapha_d + antihelix_h + tri_fossa
                     + concha_bowl + ear_canal + tragus + antitragus + inter_not + lobe_pad
                 )
 
-                # Posterior shell thickness: smoothly curves behind the ear and embeds into skull!
-                if rv <= 0.76:
+                # Posterior shell thickness curving cleanly back into skull
+                if rv <= 0.74:
                     lx = base_flare + front_relief
-                elif rv <= 0.86:
-                    t_rim = (rv - 0.76) / 0.10
-                    # Rolled 3D helix thickness ONLY along free posterior/superior/inferior rim (zero on anterior cheek edge!)
-                    rim_thick = 0.0036 * ant_clear * (1.0 - 0.50 * g2(ny, nz, -0.04, -0.78, 0.50, 0.35))
-                    lx = (base_flare + front_relief * (1.0 - 0.45 * t_rim)) - rim_thick * t_rim
+                elif rv <= 0.85:
+                    t_rim = (rv - 0.74) / 0.11
+                    rim_thick = 0.0034 * ant_clear * (1.0 - 0.45 * lobe_tuck)
+                    lx = (base_flare + front_relief * (1.0 - 0.42 * t_rim)) - rim_thick * t_rim
                 else:
-                    t_bk = (rv - 0.86) / 0.14
-                    lx_rim_end = (base_flare + front_relief * 0.55) - 0.0036 * ant_clear
-                    lx_skull = -0.0080  # embedded cleanly inside skull so zero floating gap!
+                    t_bk = (rv - 0.85) / 0.15
+                    lx_rim_end = (base_flare + front_relief * 0.58) - 0.0034 * ant_clear * (1.0 - 0.45 * lobe_tuck)
+                    lx_skull = -0.0065  # embedded smoothly into mastoid/skull
                     lx = lx_rim_end * (1.0 - t_bk) + lx_skull * (t_bk ** 0.85)
 
-                # Embed entire anterior attachment margin (ny < -0.52) smoothly INTO temple/cheek surface
-                # so ZERO loose flap can ever poke out in front of the ear!
-                ant_tuck = ana.smoothstep(-0.46, -0.92, ny)
-                lx = lx * (1.0 - 0.78 * ant_tuck) - 0.0055 * ant_tuck
+                # Embed anterior attachment margin smoothly into preauricular cheek/temple
+                ant_tuck = ana.smoothstep(-0.48, -0.92, ny)
+                lx = lx * (1.0 - 0.80 * ant_tuck) - 0.0032 * ant_tuck
 
-                # Natural posterior anatomical tilt (~12 degrees)
-                tilt = math.radians(-12.0)
-                ly_t = ly * math.cos(tilt) - lz * math.sin(tilt)
-                lz_t = ly * math.sin(tilt) + lz * math.cos(tilt)
-
-                # Seat ear cleanly at anatomical height (top aligned with brow/eye, lobe aligned with nose base!)
-                wx = sx * (0.0680 + lx)
-                wy = 0.0115 + ly_t
-                wz = 0.0095 + lz_t
+                wx = sx * (x_skull + lx)
                 verts[iv][iu] = bm.verts.new((wx, wy, wz))
 
-        # Center vertex inside the deep concha bowl
-        center_v = bm.verts.new((sx * 0.0620, 0.0095, 0.0085))
+        # Center vertex deep inside the concha bowl / ear canal (well clear of the indented cranial recess!)
+        center_v = bm.verts.new((sx * 0.0615, ear_wy_c - 0.0020, ear_wz_c - 0.0015))
 
         def ear_uv(co):
-            # Clean planar UV in [0.06..0.94] aligned with ear-local (ny, nz) -> matches ear_albedo.png 1:1!
-            dy = co.y - 0.0115
-            dz = co.z - 0.0095
-            tilt_inv = math.radians(+12.0)
+            dy = co.y - ear_wy_c
+            dz = co.z - ear_wz_c
+            tilt_inv = -tilt
             ly = dy * math.cos(tilt_inv) - dz * math.sin(tilt_inv)
             lz = dy * math.sin(tilt_inv) + dz * math.cos(tilt_inv)
-            u = float(np.clip(0.50 + (ly / 0.042), 0.04, 0.96))
-            v = float(np.clip(0.50 + (lz / 0.064), 0.04, 0.96))
+            u = float(np.clip(0.50 + (ly / 0.043), 0.04, 0.96))
+            v = float(np.clip(0.50 + (lz / 0.066), 0.04, 0.96))
             return (u, v)
 
         for iv in range(nv - 1):
@@ -675,9 +781,8 @@ def build_ears(col_avatar):
             for loop in f.loops:
                 loop[uv_layer].uv = ear_uv(loop.vert.co)
 
-        # Very light smoothing so crisp anatomical ear folds (helix, antihelix, tragus) stay sharp!
         inner_verts = [v for v in bm.verts if not v.is_boundary]
-        bmesh.ops.smooth_vert(bm, verts=inner_verts, factor=0.08, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        bmesh.ops.smooth_vert(bm, verts=inner_verts, factor=0.06, use_axis_x=True, use_axis_y=True, use_axis_z=True)
 
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         mesh = bpy.data.meshes.new(side_name + "_Mesh")
@@ -953,46 +1058,44 @@ def build_mouth_internals(col_avatar):
         uv_layer = bm.loops.layers.uv.new("UVMap")
         sign = 1.0 if is_upper else -1.0
 
-        arch_cy = -0.0512
-        arch_rx = 0.0214 if is_upper else 0.0194
-        arch_ry = 0.0250 if is_upper else 0.0224
-        z_gum_line = -0.0302 if is_upper else -0.0448
+        # Arch dimensions derived directly from MOUTH_HALF_W (natural overjet: upper teeth clearly visible
+        # right behind upper lip, lower arch seated snugly behind inner lower lip with 4mm+ chin clearance!)
+        arch_cy = -0.0557
+        arch_rx = ana.MOUTH_HALF_W * (0.91 if is_upper else 0.83)
+        arch_ry = ana.MOUTH_HALF_W * (1.03 if is_upper else 0.90)
+        z_gum_line = -0.0306 if is_upper else -0.0454
 
-        # 14 anatomically proportioned human teeth per arch: (deg_center, deg_half_width, height, thickness, cusp_point)
-        # Harmonious adult smile arc: broad central incisors, softly shorter laterals, gentle rounded canines!
+        # 12 golden-proportion adult teeth per arch: dominant central incisors, graceful narrower laterals,
+        # rounded canines, and premolars/molars receding naturally into the buccal corridor (zero chicklet picket fence!)
         if is_upper:
             tooth_specs = [
-                (-74.0, 6.4, 0.0068, 0.0036, 0.00),  # M2
-                (-61.5, 6.2, 0.0073, 0.0034, 0.00),  # M1
-                (-49.5, 5.6, 0.0078, 0.0031, 0.015), # PM2
-                (-38.5, 5.4, 0.0081, 0.0029, 0.020), # PM1
-                (-27.6, 5.3, 0.0087, 0.0025, 0.028), # Canine (natural subtle rounded cusp, zero fangs!)
-                (-17.4, 5.0, 0.0084, 0.0021, 0.00),  # Lateral incisor
-                ( -6.2, 6.3, 0.0091, 0.0021, 0.00),  # Central incisor R
-                ( +6.2, 6.3, 0.0091, 0.0021, 0.00),  # Central incisor L
-                (+17.4, 5.0, 0.0084, 0.0021, 0.00),  # Lateral incisor
-                (+27.6, 5.3, 0.0087, 0.0025, 0.028), # Canine
-                (+38.5, 5.4, 0.0081, 0.0029, 0.020), # PM1
-                (+49.5, 5.6, 0.0078, 0.0031, 0.015), # PM2
-                (+61.5, 6.2, 0.0073, 0.0034, 0.00),  # M1
-                (+74.0, 6.4, 0.0068, 0.0036, 0.00),  # M2
+                (-70.0, 6.8, 0.0068, 0.0036, 0.00),  # M1
+                (-56.5, 6.3, 0.0074, 0.0032, 0.012), # PM2
+                (-43.8, 6.0, 0.0079, 0.0029, 0.018), # PM1
+                (-31.4, 6.1, 0.0085, 0.0026, 0.026), # Canine (gentle rounded cusp)
+                (-19.5, 5.5, 0.0080, 0.0022, 0.00),  # Lateral incisor
+                ( -7.2, 7.1, 0.0090, 0.0022, 0.00),  # Central incisor R
+                ( +7.2, 7.1, 0.0090, 0.0022, 0.00),  # Central incisor L
+                (+19.5, 5.5, 0.0080, 0.0022, 0.00),  # Lateral incisor
+                (+31.4, 6.1, 0.0085, 0.0026, 0.026), # Canine
+                (+43.8, 6.0, 0.0079, 0.0029, 0.018), # PM1
+                (+56.5, 6.3, 0.0074, 0.0032, 0.012), # PM2
+                (+70.0, 6.8, 0.0068, 0.0036, 0.00),  # M1
             ]
         else:
             tooth_specs = [
-                (-73.0, 6.2, 0.0062, 0.0033, 0.00),
-                (-60.5, 6.0, 0.0065, 0.0031, 0.00),
-                (-48.5, 5.5, 0.0068, 0.0028, 0.015),
-                (-37.5, 5.3, 0.0071, 0.0025, 0.02),
-                (-26.8, 5.2, 0.0076, 0.0023, 0.045), # Lower canine
-                (-16.2, 4.9, 0.0073, 0.0020, 0.00),  # Lower lateral
-                ( -5.4, 5.2, 0.0074, 0.0020, 0.00),  # Lower central R
-                ( +5.4, 5.2, 0.0074, 0.0020, 0.00),  # Lower central L
-                (+16.2, 4.9, 0.0073, 0.0020, 0.00),  # Lower lateral
-                (+26.8, 5.2, 0.0076, 0.0023, 0.045), # Lower canine
-                (+37.5, 5.3, 0.0071, 0.0025, 0.02),
-                (+48.5, 5.5, 0.0068, 0.0028, 0.015),
-                (+60.5, 6.0, 0.0065, 0.0031, 0.00),
-                (+73.0, 6.2, 0.0062, 0.0033, 0.00),
+                (-69.5, 6.6, 0.0062, 0.0033, 0.00),
+                (-56.0, 6.1, 0.0066, 0.0029, 0.012),
+                (-43.2, 5.8, 0.0070, 0.0026, 0.016),
+                (-30.6, 5.9, 0.0075, 0.0024, 0.032), # Lower canine
+                (-18.6, 5.4, 0.0072, 0.0021, 0.00),  # Lower lateral
+                ( -6.2, 6.0, 0.0073, 0.0021, 0.00),  # Lower central R
+                ( +6.2, 6.0, 0.0073, 0.0021, 0.00),  # Lower central L
+                (+18.6, 5.4, 0.0072, 0.0021, 0.00),  # Lower lateral
+                (+30.6, 5.9, 0.0075, 0.0024, 0.032), # Lower canine
+                (+43.2, 5.8, 0.0070, 0.0026, 0.016),
+                (+56.0, 6.1, 0.0066, 0.0029, 0.012),
+                (+69.5, 6.6, 0.0062, 0.0033, 0.00),
             ]
 
         n_ring = 14  # smooth anatomical squircle crown cross-section (even -> clean quad biting edge cap!)
@@ -1005,8 +1108,8 @@ def build_mouth_internals(col_avatar):
             t_len = math.hypot(tx, ty)
             tang = Vector((tx / t_len, ty / t_len, 0.0))
             out_n = Vector((ty / t_len, -tx / t_len, 0.0))  # points outward (labial, -Y at center)
-            # Snug natural interproximal contact (1.075 -> seamless kissing crowns, ZERO dark gaps!)
-            half_w = math.radians(deg_hw) * t_len * 1.075
+            # Snug natural interproximal contact (1.09 -> seamless kissing crowns, ZERO dark vertical picket bars!)
+            half_w = math.radians(deg_hw) * t_len * 1.09
             half_d = thk_crown * 0.58
 
             cx = arch_rx * math.sin(ang_c)
@@ -1094,29 +1197,31 @@ def build_mouth_internals(col_avatar):
         # Stations 8..11: Lingual gingiva sweeping cleanly into vaulted hard palate / sublingual floor!
         if is_upper:
             profile_pts = [
-                (+0.0022, +0.0108, 0.04, 0.0, 0.35),  # 0: Inner upper-lip mucosa attachment (safely inside philtrum!)
-                (+0.0038, +0.0086, 0.08, 0.0, 0.70),  # 1: Superior vestibular fornix fold meeting inner upper lip!
-                (+0.0028, +0.0064, 0.14, 0.25, 0.90), # 2: Upper alveolar mucosa + labial frenulum crest
-                (+0.0021, +0.0040, 0.22, 0.55, 0.45), # 3: Attached labial gingiva (root prominence!)
-                (+0.0017, +0.0012, 0.32, 0.95, 0.0),  # 4: Labial gingival collar hugging tooth crown neck
-                (+0.0004, -0.0005, 0.40, 1.00, 0.0),  # 5: Free gingival margin & interdental papilla peak!
-                (-0.0014, +0.0008, 0.32, 0.85, 0.0),  # 6: Lingual gingival collar
-                (-0.0038, +0.0046, 0.22, 0.25, 0.0),  # 7: Palatal alveolar slope
-                (-0.0085, +0.0088, 0.14, 0.0, 0.0),   # 8: Hard palate outer vault
-                (-0.0145, +0.0112, 0.08, 0.0, 0.0),   # 9: Hard palate mid vault
+                (+0.0022, +0.0172, 0.01, 0.0, 0.15),  # 0: Deep maxillary mucosal root anchored inside upper jaw/nose base
+                (+0.0014, +0.0118, 0.05, 0.0, 0.35),  # 1: Deep superior vestibular fornix (safely behind philtrum!)
+                (+0.0018, +0.0080, 0.10, 0.0, 0.50),  # 2: Upper vestibular fold meeting inner upper lip
+                (+0.0019, +0.0056, 0.16, 0.25, 0.60), # 3: Upper alveolar mucosa + labial frenulum crest
+                (+0.0017, +0.0036, 0.23, 0.55, 0.35), # 4: Attached labial gingiva (root prominence!)
+                (+0.0015, +0.0012, 0.32, 0.95, 0.0),  # 5: Labial gingival collar hugging tooth crown neck
+                (+0.0004, -0.0005, 0.40, 1.00, 0.0),  # 6: Free gingival margin & interdental papilla peak!
+                (-0.0014, +0.0008, 0.32, 0.85, 0.0),  # 7: Lingual gingival collar
+                (-0.0038, +0.0046, 0.22, 0.25, 0.0),  # 8: Palatal alveolar slope
+                (-0.0085, +0.0088, 0.14, 0.0, 0.0),   # 9: Hard palate outer vault
+                (-0.0145, +0.0112, 0.08, 0.0, 0.0),   # 10: Hard palate mid vault
             ]
         else:
             profile_pts = [
-                (+0.0018, +0.0096, 0.04, 0.0, 0.30),  # 0: Inner lower-lip mucosa attachment (safely inside mentolabial!)
-                (+0.0034, +0.0076, 0.08, 0.0, 0.60),  # 1: Inferior vestibular fold meeting inner lower lip!
-                (+0.0025, +0.0056, 0.14, 0.25, 0.75), # 2: Lower alveolar mucosa + lower labial frenulum
-                (+0.0019, +0.0035, 0.22, 0.55, 0.35), # 3: Attached lower labial gingiva
-                (+0.0015, +0.0010, 0.32, 0.95, 0.0),  # 4: Labial gingival collar hugging lower teeth
-                (+0.0003, -0.0004, 0.40, 1.00, 0.0),  # 5: Free gingival margin & interdental papilla peak!
-                (-0.0014, +0.0008, 0.32, 0.85, 0.0),  # 6: Lingual gingival collar
-                (-0.0036, +0.0042, 0.22, 0.20, 0.0),  # 7: Lingual alveolar wall
-                (-0.0078, +0.0078, 0.14, 0.0, 0.0),   # 8: Sublingual floor of mouth outer slope
-                (-0.0130, +0.0092, 0.08, 0.0, 0.0),   # 9: Floor of mouth cradling tongue root!
+                (+0.0030, +0.0215, 0.01, 0.0, 0.10),  # 0: Deep mandibular floor anchored firmly inside lower chin body!
+                (+0.0020, +0.0148, 0.04, 0.0, 0.22),  # 1: Lower vestibular sulcus sweeping seamlessly into inner lower lip
+                (+0.0008, +0.0094, 0.09, 0.0, 0.32),  # 2: Mentolabial-safe waist (4.2mm+ clearance behind chin fold!)
+                (+0.0014, +0.0056, 0.16, 0.25, 0.45), # 3: Lower alveolar mucosa + lower labial frenulum
+                (+0.0015, +0.0032, 0.24, 0.55, 0.25), # 4: Attached lower labial gingiva
+                (+0.0014, +0.0010, 0.32, 0.95, 0.0),  # 5: Labial gingival collar hugging lower teeth
+                (+0.0003, -0.0004, 0.40, 1.00, 0.0),  # 6: Free gingival margin & interdental papilla peak!
+                (-0.0014, +0.0008, 0.32, 0.85, 0.0),  # 7: Lingual gingival collar
+                (-0.0036, +0.0042, 0.22, 0.20, 0.0),  # 8: Lingual alveolar wall
+                (-0.0078, +0.0078, 0.14, 0.0, 0.0),   # 9: Sublingual floor of mouth outer slope
+                (-0.0130, +0.0092, 0.08, 0.0, 0.0),   # 10: Floor of mouth cradling tongue root!
             ]
 
         n_g_v = len(profile_pts)
@@ -1244,6 +1349,17 @@ def build_mouth_internals(col_avatar):
     bm_t.free()
     tongue_obj = bpy.data.objects.new("Avatar_Tongue", mesh_t)
     col_avatar.objects.link(tongue_obj)
+
+    # The dental arches are modelled behind the analytic lips. Where the reference-derived reshape
+    # moves the skin over the maxilla and mandible, teeth and tongue move with it as one piece
+    # (the average of the two, so the bite between the arches stays as modelled).
+    oral_shift = 0.5 * (
+        ana.reshape_midline_shift(ana.MOUTH_Z + 0.006, ana.MOUTH_Z + 0.010)
+        + ana.reshape_midline_shift(ana.MOUTH_Z - 0.024, ana.MOUTH_Z - 0.012)
+    )
+    for oral_obj in (upper_teeth, lower_teeth, tongue_obj):
+        for vert in oral_obj.data.vertices:
+            vert.co.y += oral_shift
     return upper_teeth, lower_teeth, tongue_obj
 
 
@@ -1593,6 +1709,9 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
     """
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
+    # Second UV set = per-card data, constant across each card: (random sway gain, unused).
+    # The renderer reads it as `uv1` to let every lock swing a little differently.
+    card_layer = bm.loops.layers.uv.new("CardData")
 
     knots_v = np.array([0.00, 0.12, 0.22, 0.30, 0.38, 0.50, 0.64, 0.79, 0.90, 1.00])
     knots_z = np.array([ana.BUST_BOT_Z, ana.NECK_BASE_Z, -0.090, -0.072, -0.048, -0.014, 0.021, 0.066, 0.106, ana.HEAD_TOP_Z])
@@ -1611,7 +1730,9 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
             if style in ("short", "slick"):
                 # Follows clean masculine temples & covers sideburn root + behind-ear nape cleanly!
                 w_sb = ana.smoothstep(0.88, 1.24, ath)
-                z_front = (0.078 + 0.005 * math.exp(-0.5 * (((ath - 0.62) / 0.22) ** 2))) * (1.0 - w_sb) + 0.014 * w_sb
+                # Front rim sits a good centimetre behind the forehead hairline: the growth line there is thin
+                # strands over skin, and an opaque cap right behind it would show through as a flat patch
+                z_front = (0.089 + 0.004 * math.exp(-0.5 * (((ath - 0.62) / 0.22) ** 2))) * (1.0 - w_sb) + 0.014 * w_sb
                 z_nape  = -0.036
             else:
                 z_front = 0.104 - 0.014 * (1.0 - math.exp(-0.5 * ((ath / 0.55) ** 2)))
@@ -1654,9 +1775,79 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
     # Helper to emit a smooth 3-column curved ribbon lock from spine points & normals
     # Supports optional cross-angle roll_rad so layered ribbons create genuine 3D volumetric thickness
     # from every viewing angle (zero paper-thin edge-on sheets!)
-    def add_ribbon(spine, normals, width_base, arch_scale=0.0022, v_start=0.0, roll_rad=0.0):
+    # Hair card kinds -> atlas tiles along U (generate_textures.HAIR_CARD_VARIANTS): two dense body
+    # tiles (picked at random per card), a layered-ends tile, a hairline-growth tile and loose strays
+    CARD_BODY, CARD_LAYERED, CARD_HAIRLINE, CARD_FLYAWAY = 0, 1, 3, 4
+    uv_rng = np.random.default_rng(7)  # separate stream: UV choices must not disturb the groom's own randomness
+
+    # Natural disorder. The groom below places every lock on a tidy path; real hair never lies that
+    # evenly, so each card is nudged off its path as it leaves the scalp: it veers sideways, lifts,
+    # waves, and comes out a little wider / narrower / shorter than planned. One card in ten is a
+    # thinner lock that strays clearly from its neighbours, and some locks shed a wisp of loose hairs
+    # that winds its own way just off the groom. Roots stay exactly where the groom put them.
+    #        (how strong the disorder is, share of cards that shed a loose-hair card)
+    disorder, stray_share = {"long": (1.0, 0.20), "medium": (1.0, 0.20), "short": (1.15, 0.10), "slick": (0.55, 0.05)}[style]
+    fuzz_rng = np.random.default_rng(1009)  # separate stream, same reason as uv_rng
+
+    def bend_spine(spine, normals, veer, lift, wave_amp, length_frac):
+        """
+        Resample a card's path over its first `length_frac` and push it off course: `veer` radians
+        sideways and `lift` radians outward at the tip (both growing from zero at the root), plus a
+        sideways wave of `wave_amp` metres.
+        """
+        n_s = len(spine)
+        total = sum((spine[i + 1] - spine[i]).length for i in range(n_s - 1))
+        wave_freq, wave_phase = float(fuzz_rng.uniform(0.8, 2.2)), float(fuzz_rng.uniform(0.0, 2.0 * math.pi))
+        new_spine, new_normals = [], []
+        for s_idx in range(n_s):
+            fs = s_idx / (n_s - 1)
+            at = fs * length_frac * (n_s - 1)
+            i0 = min(int(at), n_s - 2)
+            f = at - i0
+            p = spine[i0].lerp(spine[i0 + 1], f)
+            out_n = normals[i0].lerp(normals[i0 + 1], f).normalized()
+            side = (spine[i0 + 1] - spine[i0]).cross(out_n)
+            side = side.normalized() if side.length > 1e-9 else Vector((1.0, 0.0, 0.0))
+            sideways = veer * total * (fs ** 1.6) + wave_amp * math.sin(2.0 * math.pi * wave_freq * fs + wave_phase) * ana.smoothstep(0.08, 0.45, fs)
+            new_spine.append(p + side * sideways + out_n * (lift * total * (fs ** 1.8)))
+            new_normals.append(out_n)
+        return new_spine, new_normals
+
+    def add_ribbon(spine, normals, width_base, arch_scale=0.0022, v_start=0.0, roll_rad=0.0, variant=0, tip=0.48, groomed=True, shed=True):
+        """
+        variant: card kind; tip: ribbon width left at the tip (fraction of full width);
+        groomed: apply the natural disorder; shed: this lock may shed a card of loose hairs.
+        """
+        if groomed:
+            if shed and variant in (CARD_BODY, CARD_LAYERED) and fuzz_rng.random() < stray_share:
+                # Loose hairs off this lock: a narrow, wavy card that drifts away from it and stands off the groom
+                loose_spine, loose_normals = bend_spine(
+                    spine, normals,
+                    veer=float(np.clip(fuzz_rng.normal(0.0, 0.10), -0.20, 0.20)) * disorder,
+                    lift=float(fuzz_rng.uniform(0.018, 0.050)) * disorder,
+                    wave_amp=float(fuzz_rng.uniform(0.002, 0.007)),
+                    length_frac=float(fuzz_rng.uniform(0.70, 1.0)))
+                add_ribbon(loose_spine, loose_normals, width_base * float(fuzz_rng.uniform(0.40, 0.70)), arch_scale=0.0,
+                           v_start=v_start, roll_rad=float(fuzz_rng.uniform(-0.6, 0.6)), variant=CARD_FLYAWAY, tip=0.85, groomed=False)
+            stray = fuzz_rng.random() < 0.10
+            off_course = 2.2 if stray else 1.0
+            spine, normals = bend_spine(
+                spine, normals,
+                veer=float(fuzz_rng.normal(0.0, 0.040)) * disorder * off_course,
+                lift=abs(float(fuzz_rng.normal(0.0, 0.014))) * disorder * off_course,
+                wave_amp=float(fuzz_rng.uniform(0.0, 0.003)) * disorder,
+                length_frac=1.0 - 0.22 * disorder * float(fuzz_rng.uniform(0.0, 1.0)) ** 2.0)
+            width_base *= float(np.clip(math.exp(fuzz_rng.normal(0.0, 0.28)), 0.55, 1.65)) * (0.6 if stray else 1.0)
         n_s = len(spine)
         rib_rows = []
+        tile = variant if variant != CARD_BODY else (0 if uv_rng.random() < 0.5 else 2)
+        # Each card shows its tile mirrored or not, so neighbouring cards never repeat the same strands
+        # (inset: the outer 6% of every tile is transparent gutter)
+        u_lo, u_hi = (tile + 0.06) / ana.HAIR_ATLAS_TILES, (tile + 0.94) / ana.HAIR_ATLAS_TILES
+        if uv_rng.random() < 0.5:
+            u_lo, u_hi = u_hi, u_lo
+        u_mid = 0.5 * (u_lo + u_hi)
+        card_data = (float(uv_rng.random()), 0.0)
         cr, sr = math.cos(roll_rad), math.sin(roll_rad)
         for s_idx in range(n_s):
             fs = s_idx / (n_s - 1)
@@ -1675,7 +1866,7 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                 side_r, out_r = side_v, out_n
             # Soft narrow root -> lush mid-body -> gracefully tapered sleek tip (eliminates boxy crossed card ends!)
             # Stop UV at v=0.975 strictly inside the transparent top guard of hair_albedo.png
-            tip_taper = 1.0 - 0.52 * (fs ** 2.2)
+            tip_taper = 1.0 - (1.0 - tip) * (fs ** 2.2)
             env = (math.sin(math.pi * min(0.16 + 0.84 * fs, 0.992)) ** 0.45) * tip_taper
             hw = 0.5 * width_base * max(env, 0.16)
             arch_h = arch_scale * env
@@ -1689,16 +1880,17 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
         for s_idx in range(n_s - 1):
             vl0, vm0, vr0, v0 = rib_rows[s_idx]
             vl1, vm1, vr1, v1 = rib_rows[s_idx + 1]
-            for quad, (ua, ub) in [((vl0, vm0, vm1, vl1), (0.0, 0.5)), ((vm0, vr0, vr1, vm1), (0.5, 1.0))]:
+            for quad, (ua, ub) in [((vl0, vm0, vm1, vl1), (u_lo, u_mid)), ((vm0, vr0, vr1, vm1), (u_mid, u_hi))]:
                 f = bm.faces.new(quad)
                 f.smooth = True
                 f.material_index = 0  # Multi-strand wispy hair card material
                 for loop, uv in zip(f.loops, [(ua, v0), (ub, v0), (ub, v1), (ua, v1)]):
                     loop[uv_layer].uv = uv
+                    loop[card_layer].uv = card_data
 
     # --- Tier 2: Full-Scalp Volumetric Multi-Layer Hair (Inner Under-Hair + Mid Body + Outer Canopy!) ---
     rng = np.random.default_rng({"long": 202, "medium": 42, "short": 101, "slick": 303}.get(style, 202))
-    part_th = 0.24 if style in ("long", "medium") else (-0.30 if style == "short" else 0.0)
+    part_th = ana.LONG_PART_THETA if style in ("long", "medium") else (-0.30 if style == "short" else 0.0)
 
     if style == "short":
         # Natural modern textured short haircut: smooth anatomical hairline (forehead Z=0.072,
@@ -1714,20 +1906,7 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
 
     # Exact anatomical masculine hairline Z(ath) for short/slick styles (evaluated DIRECTLY on the real head mesh!)
     def short_hairline_z(ath_val):
-        # Clean open masculine temples (ath~0.60..0.85: Z~0.074 -> 0.056)
-        # -> full neat barber sideburn RIGHT in front of the ear (ath~1.18..1.38: Z=0.008)
-        # -> crisp tight arch strictly over the ear helix (ath~1.56, sigma=0.11 -> ZERO pre-ear gap!)
-        # -> clean tapered nape behind ear down to Z=-0.044 (ath=pi)!
-        w_side = ana.smoothstep(0.84, 1.22, ath_val)
-        w_back = ana.smoothstep(1.60, 1.98, ath_val)
-        z_front = 0.071 + 0.0055 * math.exp(-0.5 * (((ath_val - 0.62) / 0.22) ** 2))
-        z_side  = 0.008
-        z_back  = -0.044
-        z_lim = z_front * (1.0 - w_side) + z_side * w_side
-        z_lim = z_lim * (1.0 - w_back) + z_back * w_back
-        # Crisp localized arch strictly around the top of the ear helix (preserves full sideburn right beside ear!)
-        z_lim += 0.038 * math.exp(-0.5 * (((ath_val - 1.56) / 0.11) ** 2))
-        return z_lim
+        return float(ana.short_hairline_z(ath_val))
 
     # Helper to project (th, z) cleanly onto exact head surface + radial loft (ZERO floating or clipping!)
     def head_surface_pt(th_val, z_val, loft):
@@ -1799,7 +1978,11 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                     normals.append(out_n)
 
                 w_side = (0.022 + 0.006 * upper_w) * float(rng.uniform(0.92, 1.08))
-                add_ribbon(spine, normals, w_side, arch_scale=0.0010, roll_rad=float(rng.uniform(-0.05, 0.05)))
+                # The lowest layers end on the visible hairline (sideburns, around the ear, nape):
+                # their ends dissolve into strands instead of stopping as blunt tabs
+                side_variant = CARD_LAYERED if lt < 0.5 else CARD_BODY
+                add_ribbon(spine, normals, w_side, arch_scale=0.0010, roll_rad=float(rng.uniform(-0.05, 0.05)),
+                           variant=side_variant, tip=0.48 if side_variant == CARD_BODY else 0.25)
 
         # ZONE B: Full Volumetric Crown & Top Styling (Clean Hairline at Z>=0.070, Roots Tucked Flush Into Scalp!)
         if style == "slick":
@@ -1847,7 +2030,9 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                         normals.append(out_n)
 
                     w_top = (0.0165 + 0.0045 * (1.0 - abs(u_x))) * float(rng.uniform(0.92, 1.08))
-                    add_ribbon(spine, normals, w_top, arch_scale=0.0013, roll_rad=float(rng.uniform(-0.06, 0.06)))
+                    # Front row grows out of the forehead: an irregular, thin growth line instead of root tabs
+                    add_ribbon(spine, normals, w_top, arch_scale=0.0013, roll_rad=float(rng.uniform(-0.06, 0.06)),
+                               variant=CARD_HAIRLINE if ir == 0 else (CARD_LAYERED if ir == 1 else CARD_BODY))
         else:
             # MODERN HANDSOME TEXTURED SHORT CROP / LIFTED SIDE-SWEPT QUIFF (`Hair_Short_Modern`):
             # Smooth continuous modern side-swept top (ZERO jagged split crack!), clean masculine forehead
@@ -1895,7 +2080,11 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                         normals.append(out_n)
 
                     w_top = (0.0165 + 0.0045 * (1.0 - abs(u_x))) * float(rng.uniform(0.92, 1.08))
-                    add_ribbon(spine, normals, w_top, arch_scale=0.0013, roll_rad=float(rng.uniform(-0.07, 0.07)))
+                    # The front rows are rooted right on the forehead hairline and lift up and back: their exposed
+                    # roots must be an irregular growth line, not solid tabs; the rows behind feather into them
+                    front_variant = CARD_HAIRLINE if ir >= n_rows - 3 else (CARD_LAYERED if ir >= n_rows - 5 else CARD_BODY)
+                    add_ribbon(spine, normals, w_top, arch_scale=0.0013, roll_rad=float(rng.uniform(-0.07, 0.07)),
+                               variant=front_variant, tip=0.48 if front_variant == CARD_BODY else 0.25)
 
         # ZONE C: Soft Scalp-Tucked Forehead Hairline Transition Strands (seamless flush growth out of forehead!)
         n_edge = 38
@@ -1921,7 +2110,8 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                 p, out_n = skull_dome_pt(xs, ys, loft_e)
                 spine.append(p)
                 normals.append(out_n)
-            add_ribbon(spine, normals, float(rng.uniform(0.013, 0.016)), arch_scale=0.0009, roll_rad=float(rng.uniform(-0.05, 0.05)))
+            add_ribbon(spine, normals, float(rng.uniform(0.013, 0.016)), arch_scale=0.0009, roll_rad=float(rng.uniform(-0.05, 0.05)),
+                       variant=CARD_HAIRLINE, tip=0.22)
 
     else:
       for lay in range(n_layers):
@@ -2065,7 +2255,7 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                     normals.append(out_n)
 
                 roll_in = float(rng.uniform(-roll_m, roll_m))
-                add_ribbon(spine, normals, w_t * float(rng.uniform(0.86, 1.18)), arch_scale=0.0018, roll_rad=roll_in)
+                add_ribbon(spine, normals, w_t * float(rng.uniform(0.86, 1.18)), arch_scale=0.0018, roll_rad=roll_in, shed=False)
 
     # Crown-cap bridging strands right across the top apex (eliminates ANY circular bald swirl hole!)
     for ci in range(24):
@@ -2080,7 +2270,7 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
             cz = ana.HEAD_TOP_Z + 0.0060 + 0.0040 * math.sin(math.pi * fs) - 0.016 * (fs ** 2)
             spine.append(Vector((cx, cy, cz)))
             normals.append(Vector((0.25 * math.sin(ang_c) * fs, -0.25 * math.cos(ang_c) * fs, 1.0)).normalized())
-        add_ribbon(spine, normals, 0.028, arch_scale=0.0016)
+        add_ribbon(spine, normals, 0.028, arch_scale=0.0016, shed=False)
 
     # --- Tier 3: Scalp-Rooted Face-Framing Waves (Anchored Flush Into Scalp, Zero Floating Seam!) ---
     if style in ("long", "medium"):
@@ -2116,7 +2306,7 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True):
                 normals.append(out_n)
 
             w_bang = float(rng.uniform(0.0125, 0.0185))
-            add_ribbon(spine, normals, w_bang, arch_scale=0.0014)
+            add_ribbon(spine, normals, w_bang, arch_scale=0.0014, shed=False)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name + "_Mesh")

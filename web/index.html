@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Strata 3D Talking Avatar</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>😤</text></svg>" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" />
-  <link rel="stylesheet" href="./styles.css?v=sidebar1" />
+  <link rel="stylesheet" href="./styles.css?v=mumble2" />
   <script type="importmap">
     {
       "imports": {
@@ -616,6 +617,7 @@
           <div class="rail-title">Live &amp; Demos</div>
           <div class="pill-grid one-col">
             <button class="pill accent" data-demo="vision" id="pill-face-mirror">📷 Face Mirror</button>
+            <button class="pill accent mumble-pill" data-demo="mumble" id="pill-mumble-mode" title="Endless Finnish disgruntled-wife mumbling (improvises with Strata when online)">😤 Mumble Mode (FI)</button>
             <button class="pill accent" data-demo="talk">🗣️ Talk Demo</button>
             <button class="pill accent" data-demo="reel">🎬 Expression Reel</button>
           </div>
@@ -645,10 +647,20 @@
         </div>
 
         <div class="rail-section">
+          <div class="rail-title">Extreme Reactions</div>
+          <div class="pill-grid">
+            <button class="pill extreme-pill" data-demo="scare">👹 Scare</button>
+            <button class="pill extreme-pill" data-demo="rage">🌋 Fury</button>
+            <button class="pill extreme-pill" data-demo="doom">⚡ Dread</button>
+            <button class="pill extreme-pill" data-demo="manic">😈 Snap</button>
+            <button class="pill extreme-pill" data-demo="meltdown">🤯 Meltdown</button>
+          </div>
+        </div>
+
+        <div class="rail-section">
           <div class="rail-title">Human Gestures</div>
           <div class="pill-grid">
             <button class="pill" data-demo="tongueOut">😜 Tongue</button>
-            <button class="pill" data-demo="scare">👹 Scare</button>
             <button class="pill" data-demo="yawn">🥱 Yawn</button>
             <button class="pill" data-demo="cough">😷 Cough</button>
             <button class="pill" data-demo="whistle">😗 Whistle</button>
@@ -667,6 +679,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=cues27"></script>
+  <script type="module" src="./app.js?v=cues34"></script>
 </body>
 </html>

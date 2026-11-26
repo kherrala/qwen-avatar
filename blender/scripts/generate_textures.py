@@ -24,12 +24,12 @@ import avatar_anatomy as ana
 # Configurable Appearance Palettes (linear-ready sRGB tuples 0..1)
 # ---------------------------------------------------------------------------
 SKIN_PRESETS = {
-    "fair":        {"base": (0.87, 0.72, 0.63), "warm": (0.88, 0.56, 0.48), "cool": (0.76, 0.66, 0.60), "lip": (0.64, 0.31, 0.32), "sss_r": (1.0, 0.36, 0.22)},
-    "light_warm":  {"base": (0.83, 0.65, 0.54), "warm": (0.83, 0.51, 0.42), "cool": (0.73, 0.58, 0.49), "lip": (0.62, 0.28, 0.28), "sss_r": (1.0, 0.34, 0.20)},
-    "medium_olive":{"base": (0.72, 0.54, 0.41), "warm": (0.72, 0.42, 0.32), "cool": (0.60, 0.47, 0.37), "lip": (0.52, 0.24, 0.24), "sss_r": (0.95, 0.32, 0.18)},
-    "tan_golden":  {"base": (0.66, 0.46, 0.33), "warm": (0.66, 0.37, 0.27), "cool": (0.54, 0.39, 0.29), "lip": (0.47, 0.22, 0.22), "sss_r": (0.90, 0.30, 0.16)},
-    "brown":       {"base": (0.46, 0.29, 0.20), "warm": (0.49, 0.26, 0.18), "cool": (0.37, 0.24, 0.17), "lip": (0.36, 0.17, 0.17), "sss_r": (0.75, 0.25, 0.14)},
-    "deep_rich":   {"base": (0.28, 0.17, 0.12), "warm": (0.32, 0.16, 0.11), "cool": (0.22, 0.14, 0.10), "lip": (0.24, 0.12, 0.13), "sss_r": (0.60, 0.20, 0.12)},
+    "fair":        {"base": (0.87, 0.72, 0.63), "warm": (0.88, 0.56, 0.48), "cool": (0.76, 0.66, 0.60), "lip": (0.74, 0.49, 0.47), "sss_r": (1.0, 0.36, 0.22)},
+    "light_warm":  {"base": (0.83, 0.65, 0.54), "warm": (0.83, 0.51, 0.42), "cool": (0.73, 0.58, 0.49), "lip": (0.71, 0.45, 0.42), "sss_r": (1.0, 0.34, 0.20)},
+    "medium_olive":{"base": (0.72, 0.54, 0.41), "warm": (0.72, 0.42, 0.32), "cool": (0.60, 0.47, 0.37), "lip": (0.60, 0.36, 0.33), "sss_r": (0.95, 0.32, 0.18)},
+    "tan_golden":  {"base": (0.66, 0.46, 0.33), "warm": (0.66, 0.37, 0.27), "cool": (0.54, 0.39, 0.29), "lip": (0.54, 0.31, 0.28), "sss_r": (0.90, 0.30, 0.16)},
+    "brown":       {"base": (0.46, 0.29, 0.20), "warm": (0.49, 0.26, 0.18), "cool": (0.37, 0.24, 0.17), "lip": (0.39, 0.21, 0.20), "sss_r": (0.75, 0.25, 0.14)},
+    "deep_rich":   {"base": (0.28, 0.17, 0.12), "warm": (0.32, 0.16, 0.11), "cool": (0.22, 0.14, 0.10), "lip": (0.26, 0.14, 0.14), "sss_r": (0.60, 0.20, 0.12)},
 }
 
 EYE_PRESETS = {
@@ -159,10 +159,10 @@ def generate_skin_textures(
     # --- Multi-scale organic skin noise ---
     mottle_broad = fbm_2d(size, size, ((10, 10, 0.55), (24, 24, 0.30), (52, 52, 0.15)), seed=11)
     mottle_fine  = fbm_2d(size, size, ((64, 64, 0.5), (140, 140, 0.32), (280, 280, 0.18)), seed=29)
-    # High-frequency skin pore map (sharp pits via inverted ridged noise!)
-    pore_n1 = _tileable_value_noise(size, size, 320, 320, seed=41)
-    pore_n2 = _tileable_value_noise(size, size, 580, 580, seed=53)
-    pore_pits = (1.0 - np.abs(pore_n1 * 2.0 - 1.0)) ** 3.2 * 0.65 + (1.0 - np.abs(pore_n2 * 2.0 - 1.0)) ** 2.6 * 0.35
+    # Fine soft circular skin pores (soft thresholded dimples — ZERO ridged crackle/mud-crack webs!)
+    pore_n1 = _tileable_value_noise(size, size, 420, 420, seed=41)
+    pore_n2 = _tileable_value_noise(size, size, 720, 720, seed=53)
+    pore_pits = np.clip((pore_n1 - 0.62) / 0.38, 0.0, 1.0) ** 2.2 * 0.65 + np.clip((pore_n2 - 0.60) / 0.40, 0.0, 1.0) ** 2.0 * 0.35
 
     # --- Start Albedo with 3-Zone Facial Color Theory ---
     albedo = np.zeros((size, size, 3), dtype=np.float32)
@@ -173,31 +173,30 @@ def generate_skin_textures(
     golden_tint = np.array([1.03, 1.01, 0.95], dtype=np.float32)
     albedo = albedo * (1.0 - 0.25 * forehead_z[:, :, None]) + (albedo * golden_tint[None, None, :]) * (0.25 * forehead_z[:, :, None])
 
-    # Zone 2: Rosy hemoglobin flush on cheeks, gentle nose tip warmth, and chin
-    # On masculine skin, dramatically restrain rosy cheek blush so male cheekbones look clean & natural!
-    cheek_flush = ana.gauss2(abs_x, Z, 0.043, -0.004, 0.022, 0.017).astype(np.float32) * front
+    # Zone 2: Subtle natural hemoglobin flush on cheekbones, nose tip, and chin (placed cleanly below orbital rim!)
+    cheek_flush = ana.gauss2(abs_x, Z, 0.044, -0.008, 0.021, 0.014).astype(np.float32) * front
     nose_flush  = ana.gauss2(abs_x, Z, 0.0, -0.010, 0.012, 0.010).astype(np.float32) * front
     chin_flush  = ana.gauss2(abs_x, Z, 0.0, -0.074, 0.018, 0.011).astype(np.float32) * front
-    cheek_amp = (0.35 + blush * 0.85) * (1.0 - 0.80 * masc)
-    flush_w = np.clip(cheek_amp * cheek_flush + (0.18 * (1.0 - 0.50 * masc)) * nose_flush + (0.14 * (1.0 - 0.40 * masc)) * chin_flush, 0.0, 0.75)
+    cheek_amp = (0.14 + blush * 0.40) * (1.0 - 0.80 * masc)
+    flush_w = np.clip(cheek_amp * cheek_flush + (0.14 * (1.0 - 0.50 * masc)) * nose_flush + (0.10 * (1.0 - 0.40 * masc)) * chin_flush, 0.0, 0.45)
     albedo = albedo * (1.0 - flush_w[:, :, None]) + warm_col[None, None, :] * flush_w[:, :, None]
 
-    # Zone 3: Slightly cooler lower face / under-eye subtle shadow
+    # Zone 3: Slightly cooler lower face / delicate under-eye transition (no tired dark under-eye rings!)
     lower_face = ana.smoothstep(-0.022, -0.068, Z) * ana.smoothstep(-0.110, -0.080, Z) * front
     undereye_w = ana.gauss2(abs_x, Z, ana.EYE_CENTER_X, ana.EYE_CENTER_Z - 0.0085, 0.015, 0.0055).astype(np.float32) * front
-    cool_w = np.clip(0.18 * lower_face + 0.22 * undereye_w, 0.0, 0.45)
+    cool_w = np.clip(0.14 * lower_face + 0.09 * undereye_w, 0.0, 0.30)
     albedo = albedo * (1.0 - cool_w[:, :, None]) + cool_col[None, None, :] * cool_w[:, :, None]
 
-    # Organic melanin & hemoglobin mottling (breaks flat synthetic/plastic look with authentic living skin complexity!)
-    mottle_var = (mottle_broad - 0.5) * 0.14 + (mottle_fine - 0.5) * 0.085
+    # Refined organic melanin & hemoglobin mottling (clean lifelike skin without blotchy double-mottling!)
+    mottle_var = (mottle_broad - 0.5) * 0.085 + (mottle_fine - 0.5) * 0.052
     albedo *= (1.0 + mottle_var[:, :, None])
-    # Distinct living capillary (hemoglobin) + melanin chromophore micro-variation (never uniform airbrushed beige!)
+    # Distinct living capillary (hemoglobin) + melanin chromophore micro-variation
     hemo_map  = fbm_2d(size, size, ((18, 18, 0.50), (48, 48, 0.32), (120, 120, 0.18)), seed=191) - 0.5
     melan_map = fbm_2d(size, size, ((28, 28, 0.45), (84, 84, 0.35), (210, 210, 0.20)), seed=211) - 0.5
     micro_sp  = _tileable_value_noise(size, size, 380, 380, seed=227) - 0.5
-    albedo[:, :, 0] *= (1.0 + hemo_map * 0.085 - melan_map * 0.050 + micro_sp * 0.032)
-    albedo[:, :, 1] *= (1.0 - hemo_map * 0.038 - melan_map * 0.062 + micro_sp * 0.026)
-    albedo[:, :, 2] *= (1.0 - hemo_map * 0.064 - melan_map * 0.078 + micro_sp * 0.020)
+    albedo[:, :, 0] *= (1.0 + hemo_map * 0.052 - melan_map * 0.032 + micro_sp * 0.022)
+    albedo[:, :, 1] *= (1.0 - hemo_map * 0.024 - melan_map * 0.040 + micro_sp * 0.018)
+    albedo[:, :, 2] *= (1.0 - hemo_map * 0.040 - melan_map * 0.048 + micro_sp * 0.014)
 
     # Delicate natural freckles across nose bridge & upper cheeks
     if freckles > 0.01:
@@ -211,34 +210,44 @@ def generate_skin_textures(
         fr_col = base_col * np.array([0.62, 0.48, 0.36], dtype=np.float32)
         albedo = albedo * (1.0 - fr_mask[:, :, None]) + fr_col[None, None, :] * fr_mask[:, :, None]
 
-    # --- Lips Vermilion Shading (pixel-exact to 3D lip bounds!) ---
+    # --- Lips Vermilion Shading (soft feathered organic border & natural bare lip tone!) ---
     z_lu, z_lm, z_ll = ana.mouth_lip_bounds(abs_x)
-    lip_x_env = ana.smoothstep(ana.MOUTH_HALF_W + 0.003, ana.MOUTH_HALF_W - 0.003, abs_x).astype(np.float32) * front
-    in_upper_lip = ana.smoothstep(z_lu + 0.0018, z_lu - 0.0012, Z) * ana.smoothstep(z_lm - 0.001, z_lm + 0.001, Z)
-    in_lower_lip = ana.smoothstep(z_lm + 0.001, z_lm - 0.001, Z) * ana.smoothstep(z_ll - 0.0020, z_ll + 0.0014, Z)
+    # Feather lip color gently toward the mouth corners (real lips desaturate softly at commissures!)
+    lip_x_env = ana.smoothstep(ana.MOUTH_HALF_W + 0.0015, ana.MOUTH_HALF_W - 0.0065, abs_x).astype(np.float32) * front
+    # Softer feathered outer border (especially lower lip & lateral thirds) so lips never look like a hard sticker
+    edge_soft = 1.0 + 0.65 * ana.smoothstep(0.008, ana.MOUTH_HALF_W, abs_x)
+    in_upper_lip = ana.smoothstep(z_lu + 0.0020 * edge_soft, z_lu - 0.0018 * edge_soft, Z) * ana.smoothstep(z_lm - 0.0010, z_lm + 0.0008, Z)
+    in_lower_lip = ana.smoothstep(z_lm + 0.0010, z_lm - 0.0008, Z) * ana.smoothstep(z_ll - 0.0028 * edge_soft, z_ll + 0.0020 * edge_soft, Z)
     lip_mask = np.clip((in_upper_lip + in_lower_lip) * lip_x_env, 0.0, 1.0).astype(np.float32)
 
-    # Natural velvety lips: soft rose-petal on feminine, muted natural bare male lips on masculine (ZERO orange/lipstick!)
-    fem_lip_target = lip_col * (1.0 - 0.26 * lip_tint) + np.array([0.52, 0.16, 0.19], dtype=np.float32) * (0.28 * lip_tint)
-    masc_lip_target = base_col * np.array([0.91, 0.78, 0.77], dtype=np.float32)
+    # Natural bare lips: soft healthy warm rose-peach (feminine) to muted warm neutral (masculine)
+    # Richer lipsticks are layered cleanly in real time by the web shader when uLipAmount > 0!
+    fem_lip_target = lip_col * (1.0 - 0.14 * lip_tint) + np.array([0.66, 0.34, 0.35], dtype=np.float32) * (0.14 * lip_tint)
+    masc_lip_target = base_col * np.array([0.92, 0.77, 0.75], dtype=np.float32)
     lip_target = fem_lip_target * (1.0 - masc) + masc_lip_target * masc
-    stomion_dark = ana.gauss(Z, z_lm, 0.0015).astype(np.float32) * lip_x_env
-    upper_lip_shade = (in_upper_lip * lip_x_env).astype(np.float32) * (0.09 + 0.04 * masc)
-    # Subtle fine anisotropic vertical epidermal lip micro-texture (non-periodic value noise, zero sine banding!)
-    lip_grain = _tileable_value_noise(size, size, 120, 420, seed=131) * 0.60 + _tileable_value_noise(size, size, 240, 760, seed=137) * 0.40
-    lip_micro_crev = np.clip((0.52 - lip_grain) * 2.2, 0.0, 1.0) * lip_mask
-    lower_glow   = ana.gauss2(abs_x, Z, 0.0, 0.5 * (z_lm + z_ll), 0.011, 0.0032).astype(np.float32) * lip_mask * (1.0 - 0.65 * masc)
+    stomion_dark = ana.gauss(Z, z_lm, 0.0014).astype(np.float32) * lip_x_env
+    # Upper lip sits subtly darker (facing slightly down); inner moist mucosal border is a touch richer
+    upper_lip_shade = (in_upper_lip * lip_x_env).astype(np.float32) * (0.08 + 0.03 * masc)
+    inner_rich = ana.gauss(Z, z_lm, 0.0038).astype(np.float32) * lip_mask
+    # Organic vertical epidermal lip micro-creases (non-periodic multi-frequency noise stretched vertically!)
+    lip_grain = (
+        _tileable_value_noise(size, size, 52, 340, seed=131) * 0.55
+        + _tileable_value_noise(size, size, 110, 620, seed=137) * 0.45
+    )
+    lip_micro_crev = np.clip((0.54 - lip_grain) * 2.4, 0.0, 1.0) * lip_mask
+    lower_glow = ana.gauss2(abs_x, Z, 0.0, 0.5 * (z_lm + z_ll), 0.011, 0.0032).astype(np.float32) * lip_mask * (1.0 - 0.55 * masc)
     lip_shaded = (
         lip_target[None, None, :]
         * (0.97 + 0.06 * (mottle_fine[:, :, None] - 0.5))
-        * (1.0 - 0.24 * stomion_dark[:, :, None] - upper_lip_shade[:, :, None] - 0.045 * lip_micro_crev[:, :, None])
-        * (1.0 + 0.05 * lower_glow[:, :, None])
+        * (1.0 - 0.18 * stomion_dark[:, :, None] - upper_lip_shade[:, :, None] - 0.055 * lip_micro_crev[:, :, None])
+        * (1.0 - 0.06 * inner_rich[:, :, None] + 0.04 * lower_glow[:, :, None])
     )
-    albedo = albedo * (1.0 - lip_mask[:, :, None]) + lip_shaded * lip_mask[:, :, None]
+    # Natural feathered blend (center ~90%, tapering organically at borders & corners)
+    albedo = albedo * (1.0 - lip_mask[:, :, None] * 0.92) + lip_shaded * (lip_mask[:, :, None] * 0.92)
 
-    # Subtle pale vermilion white-roll highlight right above Cupid's bow (feminine only)
-    white_roll = ana.gauss(Z, z_lu + 0.0008, 0.0012).astype(np.float32) * lip_x_env * (1.0 - 0.85 * masc)
-    albedo *= (1.0 + 0.05 * white_roll[:, :, None])
+    # Very subtle Cupid's bow white-roll highlight (only at center philtrum crest, never a pale mustache!)
+    white_roll = ana.gauss(Z, z_lu + 0.0007, 0.0010).astype(np.float32) * ana.smoothstep(0.012, 0.003, abs_x).astype(np.float32) * front * (1.0 - masc)
+    albedo *= (1.0 + 0.025 * white_roll[:, :, None])
 
     # --- Soft Warm Beauty Eyeshadow, Crisp Eyeliner Lashline & Subtle Caruncle ---
     z_eu, z_el, _ = ana.eye_aperture_bounds(np.clip(abs_x, ana.EYE_INNER_X, ana.EYE_OUTER_X))
@@ -271,26 +280,26 @@ def generate_skin_textures(
     brow_skin = ana.gauss(Z, bz + 0.0004, brow_sigma).astype(np.float32) * brow_env * (0.16 + 0.06 * masc)
     albedo *= (1.0 - brow_skin[:, :, None])
 
-    # --- Crisp Anatomical Teardrop Nostrils, Subtle Bridge Glow & Alar Crease Shading ---
-    nar_dx = (abs_x - 0.0054) * 0.90 + (Z + 0.0168) * 0.43
-    nar_dz = -(abs_x - 0.0054) * 0.43 + (Z + 0.0168) * 0.90
-    nostril_core = np.exp(-0.5 * ((nar_dx / 0.0023) ** 2 + (nar_dz / 0.0013) ** 2)).astype(np.float32) * front
-    nostril_rim  = np.exp(-0.5 * ((nar_dx / 0.0033) ** 2 + (nar_dz / 0.0021) ** 2)).astype(np.float32) * front
-    alar_ao      = ana.gauss2(abs_x, Z, 0.0148, -0.0138, 0.0020, 0.0038).astype(np.float32) * front
-    mouth_c_ao   = ana.gauss2(abs_x, Z, ana.MOUTH_HALF_W + 0.0005, ana.MOUTH_Z + 0.0010, 0.0028, 0.0028).astype(np.float32) * front
-    # Deep warm-espresso recessed nostrils (crisp real openings, zero muddy gray smudge!)
-    nostril_dark = np.clip(0.78 * nostril_core + 0.16 * nostril_rim, 0.0, 0.84)
-    nar_col = base_col * np.array([0.22, 0.11, 0.10], dtype=np.float32)
+    # --- Subtle Nostril Rim Shading (Real 3D Carved Nasal Cavities Provide True Depth!) ---
+    nar_dx = (abs_x - 0.0057) * 0.88 + (Z + 0.0172) * 0.47
+    nar_dz = -(abs_x - 0.0057) * 0.47 + (Z + 0.0172) * 0.88
+    nostril_core = np.exp(-0.5 * ((nar_dx / 0.0022) ** 2 + (nar_dz / 0.0014) ** 2)).astype(np.float32) * front
+    nostril_rim  = np.exp(-0.5 * ((nar_dx / 0.0031) ** 2 + (nar_dz / 0.0020) ** 2)).astype(np.float32) * front
+    alar_ao      = ana.gauss2(abs_x, Z, 0.0150, -0.0142, 0.0020, 0.0038).astype(np.float32) * front
+    mouth_c_ao   = ana.gauss2(abs_x, Z, ana.MOUTH_HALF_W + 0.0005, ana.MOUTH_Z + 0.0008, 0.0028, 0.0028).astype(np.float32) * front
+    # Gentle inner rim shading strictly around the carved 3D nostril openings (zero painted smudge on outer skin!)
+    nostril_dark = np.clip(0.38 * nostril_core + 0.12 * nostril_rim, 0.0, 0.46)
+    nar_col = base_col * np.array([0.28, 0.15, 0.13], dtype=np.float32)
     albedo = albedo * (1.0 - nostril_dark[:, :, None]) + nar_col[None, None, :] * nostril_dark[:, :, None]
-    total_ao = np.clip(0.10 * alar_ao + 0.10 * mouth_c_ao, 0.0, 0.24)
+    total_ao = np.clip(0.08 * alar_ao + 0.05 * mouth_c_ao, 0.0, 0.18)
     albedo *= (1.0 - total_ao[:, :, None])
 
-    # Subtle luminous beauty highlights on high cheekbones, nasal bridge & brow bone!
+    # Subtle luminous beauty highlights (restrained so real 3D specular & softbox lighting model the nose/cheeks!)
     hl_cheek  = ana.gauss2(abs_x, Z, 0.043, 0.008, 0.015, 0.009).astype(np.float32) * front
     hl_bridge = ana.gauss2(abs_x, Z, 0.0, 0.004, 0.0032, 0.014).astype(np.float32) * front
     hl_tip    = ana.gauss2(abs_x, Z, 0.0, ana.NOSE_TIP_Z + 0.0005, 0.0036, 0.0032).astype(np.float32) * front
     hl_brow   = ana.gauss2(abs_x, Z, 0.036, 0.029, 0.012, 0.004).astype(np.float32) * front
-    beauty_hl = np.clip(0.055 * hl_cheek + 0.060 * hl_bridge + 0.050 * hl_tip + 0.040 * hl_brow, 0.0, 0.09)
+    beauty_hl = np.clip(0.028 * hl_cheek + 0.020 * hl_bridge + 0.020 * hl_tip + 0.022 * hl_brow, 0.0, 0.045)
     albedo = np.clip(albedo * (1.0 + beauty_hl[:, :, None]), 0.0, 1.0)
 
     # Subtle masculine beard / stubble shadow on jaw, upper lip, chin & cheeks
@@ -311,35 +320,32 @@ def generate_skin_textures(
 
     # Keep scalp skin clean & natural (no painted dark-brown scalp helmet under blonde/short/bald hair!)
 
-    # Darken micro-pores subtly in albedo for authentic organic depth
+    # Darken fine circular micro-pores subtly in albedo (keep upper-lip philtrum smooth & natural!)
+    perioral_smooth = 1.0 - 0.65 * ana.gauss2(abs_x, Z, 0.0, ana.MOUTH_Z + 0.008, 0.024, 0.012).astype(np.float32) * front
     pore_zone_w = (
-        0.55 + 0.85 * ana.gauss2(abs_x, Z, 0.0, -0.012, 0.025, 0.020).astype(np.float32)
-        + 0.45 * ana.gauss2(abs_x, Z, 0.030, -0.010, 0.022, 0.018).astype(np.float32)
-    ) * (1.0 - lip_mask) * (1.0 - eye_x_env * 0.7)
-    albedo *= (1.0 - 0.065 * pore_pits[:, :, None] * pore_zone_w[:, :, None])
+        0.45 + 0.75 * ana.gauss2(abs_x, Z, 0.0, -0.010, 0.022, 0.016).astype(np.float32)
+        + 0.45 * ana.gauss2(abs_x, Z, 0.032, -0.008, 0.022, 0.018).astype(np.float32)
+    ) * (1.0 - lip_mask) * (1.0 - eye_x_env * 0.7) * perioral_smooth
+    albedo *= (1.0 - 0.028 * pore_pits[:, :, None] * pore_zone_w[:, :, None])
 
     albedo_rgba = np.concatenate([np.clip(albedo, 0.0, 1.0), np.ones((size, size, 1), dtype=np.float32)], axis=-1)
 
     # -----------------------------------------------------------------------
-    # 2. 2048x2048 Photographic Cellular Epidermal Grain & Pore Skin Normal Map
+    # 2. 2048x2048 Photographic Fine Epidermal Grain & Soft Pore Skin Normal Map
     # -----------------------------------------------------------------------
-    # Multi-scale cellular epidermal diamond grain (Langer's micro-furrows) + realistic pores
-    grain_n1 = _tileable_value_noise(size, size, 260, 260, seed=67)
-    grain_n2 = _tileable_value_noise(size, size, 480, 480, seed=71)
-    # Ridged cellular furrow network covers 100% of skin (eliminates flat plastic regions!)
-    cell_furrows = (
-        (1.0 - np.abs(grain_n1 * 2.0 - 1.0)) ** 2.2 * 0.55
-        + (1.0 - np.abs(grain_n2 * 2.0 - 1.0)) ** 2.0 * 0.45
-    )
-    height = -0.32 * pore_pits * pore_zone_w
-    height -= 0.14 * cell_furrows * (1.0 - lip_mask * 0.85)
-    height += 0.09 * (mottle_fine - 0.5)
-    # Ultra-soft natural non-periodic velvety lip micro-texture (zero wavy stripes!)
-    height -= 0.045 * lip_micro_crev
+    # Smooth multi-scale organic skin micro-relief (eliminates dry crackled/lizard-skin ridged lines!)
+    grain_n1 = _tileable_value_noise(size, size, 340, 340, seed=67)
+    grain_n2 = _tileable_value_noise(size, size, 640, 640, seed=71)
+    cell_furrows = (grain_n1 * 0.55 + grain_n2 * 0.45) - 0.5
+    height = -0.22 * pore_pits * pore_zone_w
+    height += 0.065 * cell_furrows * (1.0 - lip_mask * 0.85) * (0.45 + 0.55 * perioral_smooth)
+    height += 0.045 * (mottle_fine - 0.5)
+    # Fine natural non-periodic vertical lip micro-creases (breaks up specular into organic soft satin!)
+    height -= 0.095 * lip_micro_crev
 
     gx = np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)
     gy = np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)
-    strength = 1.65
+    strength = 1.05
     nx = -gx * strength
     ny = -gy * strength
     nz = np.ones_like(height)
@@ -375,14 +381,14 @@ def generate_skin_textures(
     # R (lower): Crisp feathered lip mask
     mk_lip = np.clip(lip_mask, 0.0, 1.0).astype(np.float32)
 
-    # G: Generous flattering diagonal blush sweep from cheek apple up toward high cheekbone
-    blush_z_c = -0.002 + 0.30 * np.clip(abs_x - 0.030, 0.0, 0.030)
+    # G: Flattering diagonal blush sweep along the cheekbone (cleanly below under-eye orbital rim!)
+    blush_z_c = -0.007 + 0.30 * np.clip(abs_x - 0.032, 0.0, 0.030)
     mk_blush = (
-        ana.gauss(Z, blush_z_c, 0.0155)
-        * ana.gauss(abs_x, 0.043, 0.0175)
+        ana.gauss(Z, blush_z_c, 0.0135)
+        * ana.gauss(abs_x, 0.045, 0.0170)
         * front * (1.0 - lip_mask)
     ).astype(np.float32)
-    mk_blush = np.clip(mk_blush * 1.25, 0.0, 1.0)
+    mk_blush = np.clip(mk_blush * 1.15, 0.0, 1.0)
 
     # B: Rich visible beauty eyeshadow sweeping across upper lid, supratarsal crease & outer wing!
     shadow_x_env = (
@@ -748,18 +754,22 @@ def generate_teeth_gums_texture(size=1024):
     n_broad = fbm_2d(size, size, ((16, 16, 0.55), (36, 36, 0.30), (72, 72, 0.15)), seed=33)
     n_fine  = fbm_2d(size, size, ((64, 64, 0.5), (140, 140, 0.32), (260, 260, 0.18)), seed=37)
 
-    # Oral-cavity depth darkening: front 6 teeth (u≈0.5) warmly lit, premolars/molars fade naturally into mouth shadow!
+    # Oral-cavity depth darkening: front 6 teeth (u≈0.5) warmly lit, premolars/molars fade softly into mouth shadow!
     arch_dist = np.abs(UU - 0.5) * 2.0
-    oral_ao = 1.0 - 0.44 * (arch_dist ** 1.65)
+    oral_ao = 1.0 - 0.36 * (arch_dist ** 1.80)
 
-    # Lower half (v < 0.5): healthy living coral-pink attached gingiva -> richer rose vestibular mucosa (v < 0.16)
-    vest_t = ana.smoothstep(0.24, 0.06, VV)
+    # Lower half (v < 0.5): healthy coral-pink attached gingiva -> richer rose vestibular mucosa ->
+    # matching moist rose-burgundy sulcus floor (v < 0.10) blending invisibly into Avatar_Oral_Mat!
+    vest_t = ana.smoothstep(0.24, 0.09, VV)
+    deep_t = ana.smoothstep(0.11, 0.02, VV)
     gum_attached = np.array([0.66, 0.34, 0.34], dtype=np.float32)
-    gum_vestibule = np.array([0.52, 0.21, 0.22], dtype=np.float32)
+    gum_vestibule = np.array([0.48, 0.19, 0.20], dtype=np.float32)
+    gum_floor = np.array([0.38, 0.17, 0.18], dtype=np.float32)
     gum_col = (
         gum_attached[None, None, :] * (1.0 - vest_t[:, :, None])
         + gum_vestibule[None, None, :] * vest_t[:, :, None]
     ) * (0.91 + 0.16 * n_broad[:, :, None])
+    gum_col = gum_col * (1.0 - deep_t[:, :, None]) + gum_floor[None, None, :] * deep_t[:, :, None]
     # Subtle micro-capillary stippling on healthy gingiva
     gum_col[:, :, 0] *= (1.0 + (n_fine - 0.5) * 0.08)
     gum_col[:, :, 1] *= (1.0 - (n_fine - 0.5) * 0.06)
@@ -775,9 +785,9 @@ def generate_teeth_gums_texture(size=1024):
     tooth_col = enamel_neck[None, None, :] * (1.0 - w_mid[:, :, None]) + enamel_mid[None, None, :] * w_mid[:, :, None]
     tooth_col = tooth_col * (1.0 - w_tip[:, :, None]) + enamel_tip[None, None, :] * w_tip[:, :, None]
 
-    # Subtle cervical gumline ambient shadow + natural vertical enamel micro-luster
-    cervical_ao = 0.86 + 0.14 * ana.smoothstep(0.52, 0.65, VV)
-    striations = 0.99 + 0.015 * np.sin(UU * 260.0 + n_fine * 2.0)
+    # Subtle cervical gumline ambient shadow + natural warm enamel luster
+    cervical_ao = 0.91 + 0.09 * ana.smoothstep(0.52, 0.65, VV)
+    striations = 0.992 + 0.008 * np.sin(UU * 260.0 + n_fine * 2.0)
     tooth_col *= (cervical_ao * striations * oral_ao)[:, :, None]
 
     is_tooth = ana.smoothstep(0.49, 0.53, VV)
@@ -1031,75 +1041,146 @@ def generate_eyelash_texture(w=128, h=256):
 # ---------------------------------------------------------------------------
 # 4. 1024x1024 Realistic Multi-Strand Hair Card Textures (Neutral High-Key Albedo+Alpha!)
 # ---------------------------------------------------------------------------
+# Hair card atlas: groomed strand tiles side by side along U (see build_head_mesh.add_ribbon).
+#   0 body      full lock for the bulk of the hair, solid at the root
+#   1 layered   locks of different lengths -> staggered, feathered ends
+#   2 body      second full lock, so neighbouring body cards do not repeat the same strands
+#   3 hairline  strands that START at different heights and no solid root -> irregular growth line
+#   4 flyaway   a handful of loose hairs wandering their own way, for the stray cards above the groom
+# name: (guide locks, strands per lock, shortest lock, latest root start, solid root, tip clumping,
+#        share of strands that stray from their lock, how far locks wander sideways (1 = groomed))
+HAIR_CARD_VARIANTS = (
+    ("body",     14, 26, 0.84, 0.00, 1.00, 0.42, 0.14, 1.0),
+    ("layered",  14, 24, 0.58, 0.00, 1.00, 0.34, 0.16, 1.0),
+    ("body_b",   15, 24, 0.82, 0.00, 1.00, 0.46, 0.14, 1.0),
+    ("hairline", 11, 13, 0.62, 0.22, 0.00, 0.50, 0.18, 1.0),
+    ("flyaway",   7,  2, 0.62, 0.22, 0.00, 1.00, 0.35, 3.4),
+)
+assert len(HAIR_CARD_VARIANTS) == ana.HAIR_ATLAS_TILES
+
+
+def _hair_card_variant(height, width, spec, seed):
+    """
+    Groom one atlas tile and rasterise it: coverage, relief (for normals / strand shading) and tone.
+
+    The groom is hierarchical like real hair: guide locks wander down the card, every lock carries
+    its own strands that sit spread out at the root and gather toward the lock's tip, and no two
+    strands are alike: each has its own length, thickness, lean, waviness, depth and tone, and some
+    leave their lock altogether. Strands are drawn back to front, so upper strands cover and shade
+    the ones beneath.
+    """
+    _, n_guides, n_children, len_min, root_max, root_solid, clump_tip, flyaway, wander = spec
+    rng = np.random.default_rng(seed)
+    rows = np.arange(height)
+    v = rows / (height - 1.0)
+    density = np.zeros(height * width, dtype=np.float32)
+    relief  = np.zeros(height * width, dtype=np.float32)
+    tone    = np.zeros(height * width, dtype=np.float32)
+    tone_w  = np.zeros(height * width, dtype=np.float32)
+
+    def keep_inside(path):
+        # Strands that head for the tile's gutter curve back instead of being cut off along the card edge
+        d = path - 0.5
+        over = np.maximum(np.abs(d) - 0.31, 0.0)
+        return 0.5 + np.sign(d) * (np.minimum(np.abs(d), 0.31) + 0.06 * np.tanh(over / 0.06))
+
+    strands = []
+    for gi in range(n_guides):
+        g_u = 0.14 + 0.72 * ((gi + 0.5) / n_guides) + float(rng.uniform(-0.030, 0.030))
+        edge_d = abs(g_u - 0.5) / 0.36
+        g_len = float(rng.uniform(len_min, 0.95)) * (1.0 - 0.10 * (edge_d ** 1.8))
+        g_root = float(rng.uniform(0.0, root_max))
+        g_drift = float(rng.uniform(-0.055, 0.055)) * wander
+        g_a1, g_p1 = float(rng.uniform(0.006, 0.022)) * (0.6 + 0.4 * wander), float(rng.uniform(0.0, 2.0 * np.pi))
+        g_a2, g_p2 = float(rng.uniform(0.002, 0.009)) * (0.6 + 0.4 * wander), float(rng.uniform(0.0, 2.0 * np.pi))
+        g_f1, g_f2 = float(rng.uniform(2.6, 4.2)), float(rng.uniform(6.5, 10.0))
+        g_path = (g_u + g_drift * v
+                  + g_a1 * np.sin(v * g_f1 + g_p1) * (v ** 0.9)
+                  + g_a2 * np.sin(v * g_f2 + g_p2) * v)
+        # Thin wisps next to fat locks
+        spread = float(rng.uniform(0.016, 0.052))
+        for _ in range(n_children):
+            offset = float(rng.normal(0.0, spread))
+            # Most strands run the lock's full length, a tail of them stops well short
+            length = g_len * (1.0 - 0.42 * float(rng.uniform(0.0, 1.0)) ** 2.4)
+            root = g_root + (float(rng.uniform(0.0, 0.07)) if root_max > 0.0 else 0.0)
+            t = np.clip(v / max(length, 0.1), 0.0, 1.0)
+            gather = 1.0 - (1.0 - clump_tip) * (t ** 1.3)          # strands converge toward the lock tip
+            lean = float(rng.normal(0.0, 0.012)) * wander          # every strand a little off its lock's line
+            frizz_a = min(0.0022 * float(np.exp(rng.normal(0.0, 0.65))), 0.012)
+            path = (g_path + offset * gather + lean * v
+                    + frizz_a * np.sin(v * float(rng.uniform(9.0, 16.0)) + float(rng.uniform(0.0, 6.28))) * v)
+            thickness = float(np.clip(0.0046 * np.exp(rng.normal(0.0, 0.42)), 0.0020, 0.0105))
+            if float(rng.uniform(0.0, 1.0)) < flyaway:
+                # A stray hair that leaves its lock further down: finer, and crossing its neighbours
+                path = (path + float(rng.uniform(-0.11, 0.11)) * (t ** 1.6)
+                        + 0.009 * np.sin(v * float(rng.uniform(5.0, 8.0)) + float(rng.uniform(0.0, 6.28))) * t)
+                thickness *= 0.72 if wander < 2.0 else 1.0
+            path = keep_inside(path)
+            half_w = thickness * np.maximum(1.0 - 0.68 * (t ** 1.6), 0.25)
+            alive = ana.smoothstep(length + 0.004, length - 0.05, v)
+            if root > 0.0:
+                alive = alive * ana.smoothstep(root - 0.015, root + 0.035, v)
+            strands.append((float(rng.uniform(0.0, 1.0)), path, half_w, alive, float(np.clip(rng.normal(1.0, 0.15), 0.62, 1.38))))
+
+    # Back to front: later (upper) strands overwrite coverage and relief where they are stronger
+    strands.sort(key=lambda s: s[0])
+    reach = 9
+    for depth, path, half_w, alive, strand_tone in strands:
+        centre = path * (width - 1.0)
+        hw_px = np.maximum(half_w * (width - 1.0), 0.6)
+        base = np.rint(centre).astype(np.int64)
+        for k in range(-reach, reach + 1):
+            x = base + k
+            ok = (x >= 0) & (x < width) & (alive > 0.01)
+            d = (x - centre) / hw_px
+            prof = (np.exp(-1.05 * d * d) * alive).astype(np.float32)
+            idx = (rows * width + x)[ok]
+            p = prof[ok]
+            np.maximum.at(density, idx, p)
+            # Round strand cross-section riding at its own depth: upper strands stand proud of lower ones
+            np.maximum.at(relief, idx, p * (0.45 + 0.55 * depth))
+            np.add.at(tone, idx, p * strand_tone * (0.80 + 0.20 * depth))
+            np.add.at(tone_w, idx, p)
+
+    density = density.reshape(height, width)
+    relief = relief.reshape(height, width)
+    tone = tone.reshape(height, width)
+    tone_w = tone_w.reshape(height, width)
+
+    u = np.linspace(0.0, 1.0, width, dtype=np.float32)
+    UU, VV = np.meshgrid(u, v.astype(np.float32))
+    root_fill = ana.smoothstep(0.34, 0.06, VV) * ana.smoothstep(0.10, 0.20, UU) * ana.smoothstep(0.90, 0.80, UU)
+    # Wide transparent gutter around every tile: at coarse mip levels a narrow one lets the neighbouring
+    # tile bleed in, which draws an opaque outline along the card's edge
+    guard = ana.smoothstep(0.06, 0.14, UU) * ana.smoothstep(0.94, 0.86, UU) * ana.smoothstep(0.965, 0.915, VV)
+    alpha_raw = np.maximum(density, root_fill * 0.94 * root_solid) * guard
+    return alpha_raw, relief, tone, tone_w
+
+
 def generate_hair_textures(size=1024, hair_color="chestnut"):
     """
-    Generate realistic real-time hair card textures with:
+    Generate the real-time hair card atlas (HAIR_CARD_VARIANTS along U, each size/2 wide):
     - NEUTRAL HIGH-KEY grayscale/ivory strand luminance in hair_albedo.png so runtime
       color tinting (Blonde, Silver, Auburn, Chestnut, Dark Brown, Black) works 100%
       accurately via material baseColorFactor in both Blender & Three.js!
-    - Discrete curving hair strand clumps (85+ glossy fibers per card)
-    - Tapered organic wispy strand tips in alpha (ZERO blocky rectangular edges!)
+    - Strand coverage in alpha: dense body cards, long feathered ends, see-through wisps and an
+      irregular hairline growth card (see HAIR_CARD_VARIANTS)
     - Crisp strand-cylinder normal map & root-to-mid glossy roughness variation
     """
     preset = HAIR_PRESETS.get(hair_color, HAIR_PRESETS["chestnut"])
 
-    u = np.linspace(0.0, 1.0, size, dtype=np.float32)
-    v = np.linspace(0.0, 1.0, size, dtype=np.float32)
-    UU, VV = np.meshgrid(u, v)
+    tile_w = size // 2
+    tiles = [_hair_card_variant(size, tile_w, spec, seed=314 + 17 * k) for k, spec in enumerate(HAIR_CARD_VARIANTS)]
+    alpha_raw     = np.concatenate([t[0] for t in tiles], axis=1)
+    strand_height = np.concatenate([t[1] for t in tiles], axis=1)
+    strand_tone   = np.concatenate([t[2] for t in tiles], axis=1)
+    tone_weight   = np.concatenate([t[3] for t in tiles], axis=1)
+    atlas_w = tile_w * len(tiles)
+    VV = np.repeat(np.linspace(0.0, 1.0, size, dtype=np.float32)[:, None], atlas_w, axis=1)
 
-    rng = np.random.default_rng(314)
-    strand_density = np.zeros((size, size), dtype=np.float32)
-    strand_height  = np.zeros((size, size), dtype=np.float32)
-    strand_tone    = np.zeros((size, size), dtype=np.float32)
-    tone_weight    = np.zeros((size, size), dtype=np.float32)
-
-    # 24 silky tapered foundation locks (coherent smooth lengths & fine wispy tapered tips — ZERO blunt finger stubs!)
-    n_clumps = 24
-    for ci in range(n_clumps):
-        u_ctr = 0.09 + 0.82 * (ci / (n_clumps - 1)) + float(rng.uniform(-0.012, 0.012))
-        edge_d = abs(u_ctr - 0.5) * 2.0
-        clump_len = float(rng.uniform(0.84, 0.94)) * (1.0 - 0.14 * (edge_d ** 1.7))
-        clump_w0  = float(rng.uniform(0.022, 0.034))
-        wave_f    = 3.4
-        wave_a    = float(rng.uniform(0.003, 0.007))
-        wave_ph   = u_ctr * 4.5 + float(rng.uniform(-0.35, 0.35))
-
-        t_len = np.clip(VV / max(clump_len, 0.1), 0.0, 1.0)
-        u_path = u_ctr + wave_a * np.sin(VV * wave_f + wave_ph) * (VV ** 0.85)
-        # Smooth silky taper down to delicate wispy point (eliminates blunt grey sausage-finger tips!)
-        w_cur  = clump_w0 * np.maximum(1.0 - 0.92 * (t_len ** 1.55), 0.004)
-        dist   = np.abs(UU - u_path) / (w_cur + 1e-5)
-        len_mask = ana.smoothstep(clump_len + 0.004, clump_len - 0.10, VV)
-        clump_profile = np.clip(1.0 - dist * dist, 0.0, 1.0) ** 1.30 * len_mask
-        strand_density = np.maximum(strand_density, clump_profile * 0.90)
-        strand_height = np.maximum(strand_height, clump_profile * 0.58)
-
-    # 210 ultra-fine silky flowing individual hair fibers (coherent gentle flow -> delicate feathery salon ends!)
-    n_fibers = 210
-    for fi in range(n_fibers):
-        u0 = float(rng.uniform(0.06, 0.94))
-        edge_d = abs(u0 - 0.5) * 2.0
-        f_len = float(rng.uniform(0.76, 0.945)) * (1.0 - 0.15 * (edge_d ** 1.6))
-        fw = float(rng.uniform(0.0042, 0.0082))
-        wa = float(rng.uniform(0.002, 0.007))
-        wf = 3.6 + float(rng.uniform(-0.4, 0.4))
-        wp = u0 * 4.5 + float(rng.uniform(-0.5, 0.5))
-        tone_val = float(rng.uniform(0.80, 1.15))
-
-        t_len = np.clip(VV / max(f_len, 0.1), 0.0, 1.0)
-        u_path = u0 + wa * np.sin(VV * wf + wp) * (VV ** 0.85)
-        w_cur = fw * np.maximum(1.0 - 0.84 * (t_len ** 1.4), 0.12)
-        d = np.abs(UU - u_path) / (w_cur + 1e-5)
-        l_mask = ana.smoothstep(f_len + 0.004, f_len - 0.09, VV)
-        prof = np.exp(-0.5 * (d * d) * 2.1) * l_mask
-
-        strand_density = np.maximum(strand_density, prof)
-        strand_height = np.maximum(strand_height, prof)
-        strand_tone += prof * tone_val
-        tone_weight += prof
-
-    micro_s = _tileable_value_noise(size, size, 12, 340, seed=109)
-    fine_s  = _tileable_value_noise(size, size, 24, 620, seed=127)
+    micro_s = np.tile(_tileable_value_noise(size, tile_w, 12, 170, seed=109), (1, len(tiles)))
+    fine_s  = np.tile(_tileable_value_noise(size, tile_w, 24, 310, seed=127), (1, len(tiles)))
     micro_comb = 0.60 * micro_s + 0.40 * fine_s
 
     avg_tone = np.where(tone_weight > 0.02, strand_tone / np.maximum(tone_weight, 1e-4), 0.94)
@@ -1116,14 +1197,6 @@ def generate_hair_textures(size=1024, hair_color="chestnut"):
     lum = np.clip(val_grad * avg_tone * ao_strand, 0.52, 1.0)
     col = np.stack([lum, lum, lum], axis=-1)
 
-    # Clean noise-free alpha (ZERO micro_comb speckling on tips + strict 0.0 top margin above VV=0.955!)
-    root_fill = ana.smoothstep(0.24, 0.02, VV) * ana.smoothstep(0.05, 0.18, UU) * ana.smoothstep(0.95, 0.82, UU)
-    edge_guard = (
-        ana.smoothstep(0.02, 0.09, UU)
-        * ana.smoothstep(0.98, 0.91, UU)
-        * ana.smoothstep(0.965, 0.915, VV)
-    )
-    alpha_raw = np.maximum(strand_density, root_fill * 0.94) * edge_guard
     alpha = ana.smoothstep(0.24, 0.56, alpha_raw)
 
     h_field = strand_height * 0.72 + micro_comb * 0.28
@@ -1140,7 +1213,7 @@ def generate_hair_textures(size=1024, hair_color="chestnut"):
     rgh = np.clip(rgh, 0.58, 0.88)
 
     albedo_rgba = np.concatenate([col, alpha[:, :, None]], axis=-1)
-    normal_rgba = np.concatenate([n_rgb, np.ones((size, size, 1), dtype=np.float32)], axis=-1)
+    normal_rgba = np.concatenate([n_rgb, np.ones((size, atlas_w, 1), dtype=np.float32)], axis=-1)
     rough_rgba  = np.stack([rgh, rgh, rgh, np.ones_like(rgh)], axis=-1)
 
     img_albedo = save_blender_image("Hair_Albedo", albedo_rgba, os.path.join(TEX_DIR, "hair_albedo.png"), colorspace="sRGB")
@@ -1290,11 +1363,11 @@ def generate_micropore_and_tension_maps(pore_size=1024, mask_size=2048):
     fine_grain = fbm_2d(pore_size, pore_size, octaves=[(48, 48, 0.42), (112, 112, 0.34), (240, 240, 0.24)], seed=931)
     soft_undul = fbm_2d(pore_size, pore_size, octaves=[(14, 14, 0.50), (32, 32, 0.35), (64, 64, 0.15)], seed=913)
     h = (
-        -0.18 * furrow_a
-        - 0.16 * furrow_b
-        - 0.09 * furrow_c
-        + 0.24 * (fine_grain - 0.5)
-        + 0.12 * (soft_undul - 0.5)
+        -0.045 * furrow_a
+        - 0.040 * furrow_b
+        - 0.025 * furrow_c
+        + 0.14 * (fine_grain - 0.5)
+        + 0.07 * (soft_undul - 0.5)
     ).astype(np.float32)
 
     # 1,400 delicate pinpoint sebaceous pores (realistic tiny ~1-2px micro-pits, NOT giant craters!)
@@ -1305,18 +1378,18 @@ def generate_micropore_and_tension_maps(pore_size=1024, mask_size=2048):
         px = float(rng.uniform(0, pore_size))
         py = float(rng.uniform(0, pore_size))
         rad = float(rng.uniform(0.95, 2.05))
-        amp = float(rng.uniform(0.14, 0.34))
+        amp = float(rng.uniform(0.10, 0.24))
         dx = np.minimum(np.abs(xx - px), pore_size - np.abs(xx - px))
         dy = np.minimum(np.abs(yy - py), pore_size - np.abs(yy - py))
         # Fast bounding box accumulation via clipped distance
         dist2 = dx * dx + dy * dy
         pore_acc += amp * np.exp(-0.5 * dist2 / (rad * rad))
-    h -= np.clip(pore_acc, 0.0, 0.58)
+    h -= np.clip(pore_acc, 0.0, 0.36)
 
     gx = np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)
     gy = np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)
-    nx = -gx * 2.15
-    ny = -gy * 2.15
+    nx = -gx * 1.45
+    ny = -gy * 1.45
     nz = np.ones_like(h)
     inv_l = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
     pore_rgb = np.stack([0.5 + 0.5 * nx * inv_l, 0.5 + 0.5 * ny * inv_l, 0.5 + 0.5 * nz * inv_l], axis=-1)
@@ -1359,6 +1432,150 @@ def generate_micropore_and_tension_maps(pore_size=1024, mask_size=2048):
 
 
 # ---------------------------------------------------------------------------
+# 4D. 2K UV-Registered Hair-Root Masks (one per hairstyle, traced from that style's own hair cards)
+# ---------------------------------------------------------------------------
+# Channel order of skin_hairline_masks: R, G, B hold the mask as is; the fourth style is stored in
+# alpha as 1 - 0.5 * mask, so alpha never drops below 0.5 (image codecs and browsers are free to
+# degrade the colour of low-alpha pixels)
+HAIR_ROOT_STYLES = ("Hair_Long_Flowing", "Hair_Medium_Layered", "Hair_Short_Modern", "Hair_Slick_Back")
+HAIR_ALPHA_CUT = 0.36         # the renderer discards hair fragments below this alpha
+HAIR_ROOT_MAX_LIFT = 0.012    # metres; hair further off the scalp than this leaves no roots under it
+
+
+def _hair_footprint(obj, hair_alpha, size):
+    """
+    Where one hairstyle's visible strands lie on the scalp, as a (size, size) coverage map in the head
+    skin's UV space. Every hair card is sampled densely; a sample counts if the card texture is opaque
+    there and the card is close to the skin (locks hanging in front of the face leave no mark).
+    """
+    me = obj.data
+    scalp_slots = [i for i, m in enumerate(me.materials) if m is not None and "Scalp" in m.name]
+    n_poly, n_loop = len(me.polygons), len(me.loops)
+    loop_start = np.empty(n_poly, dtype=np.int32); me.polygons.foreach_get("loop_start", loop_start)
+    loop_total = np.empty(n_poly, dtype=np.int32); me.polygons.foreach_get("loop_total", loop_total)
+    mat_index = np.empty(n_poly, dtype=np.int32); me.polygons.foreach_get("material_index", mat_index)
+    loop_vert = np.empty(n_loop, dtype=np.int32); me.loops.foreach_get("vertex_index", loop_vert)
+    co = np.empty(len(me.vertices) * 3, dtype=np.float64); me.vertices.foreach_get("co", co)
+    uv = np.empty(n_loop * 2, dtype=np.float64); me.uv_layers[0].data.foreach_get("uv", uv)
+    co, uv = co.reshape(-1, 3), uv.reshape(-1, 2)
+
+    quads = np.flatnonzero((loop_total == 4) & ~np.isin(mat_index, scalp_slots))
+    corner_loops = loop_start[quads, None] + np.arange(4)[None, :]
+    P = co[loop_vert[corner_loops]]                   # (n, 4, 3) corners in loop order
+    T = uv[corner_loops]                              # (n, 4, 2) atlas UVs
+
+    # Skin-map position and lift of every corner; cards are small, so samples inside a card
+    # interpolate these instead of solving for the surface again
+    theta, v, lift = ana.surface_coords(P.reshape(-1, 3))
+    col = np.interp(theta, ana.theta_grid_nonuniform(size), np.arange(size, dtype=np.float64)).reshape(-1, 4)
+    col = np.where((np.ptp(col, axis=1, keepdims=True) > size / 2) & (col < size / 2), col + size, col)   # across the U seam
+    M = np.stack([col, (0.04 + 0.93 * v.reshape(-1, 4)) * size, lift.reshape(-1, 4)], axis=-1)           # (n, 4, 3)
+    near = M[:, :, 2].min(axis=1) < HAIR_ROOT_MAX_LIFT
+    P, T, M = P[near], T[near], M[near]
+
+    ah, aw = hair_alpha.shape
+    footprint = np.zeros(size * size, dtype=np.float32)
+    # Sample spacing under one map pixel (~0.4 mm), in batches of similarly sized cards
+    edge = np.maximum(np.linalg.norm(P[:, 1] - P[:, 0], axis=1), np.linalg.norm(P[:, 3] - P[:, 0], axis=1))
+    steps = np.clip(np.ceil(edge / 0.0004 / 4.0).astype(np.int32) * 4, 4, 48)
+    for n_s in np.unique(steps):
+        sel = np.flatnonzero(steps == n_s)
+        f = (np.arange(n_s) + 0.5) / n_s
+        a, b = [g.ravel() for g in np.meshgrid(f, f)]
+        w = np.stack([(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b], axis=1)   # (s, 4) bilinear weights
+        for chunk in np.array_split(sel, max(1, int(len(sel) * n_s * n_s / 2e6))):
+            tex = np.einsum("sc,ncd->nsd", w, T[chunk]).reshape(-1, 2)
+            pos = np.einsum("sc,ncd->nsd", w, M[chunk]).reshape(-1, 3)
+            alpha = hair_alpha[np.clip((tex[:, 1] * ah).astype(np.int32), 0, ah - 1),
+                               np.clip((tex[:, 0] * aw).astype(np.int32), 0, aw - 1)]
+            hit = (alpha > HAIR_ALPHA_CUT) & (pos[:, 2] < HAIR_ROOT_MAX_LIFT)
+            row = np.clip(pos[hit, 1].astype(np.int64), 0, size - 1)
+            footprint[row * size + pos[hit, 0].astype(np.int64) % size] = 1.0
+    return footprint.reshape(size, size)
+
+
+def _blur_periodic(img, sigma_rows, sigma_cols):
+    """Gaussian blur through the frequency domain (wraps around, which is right for the U seam)."""
+    fy = np.fft.fftfreq(img.shape[0])[:, None]
+    fx = np.fft.rfftfreq(img.shape[1])[None, :]
+    transfer = np.exp(-2.0 * (np.pi ** 2) * ((sigma_rows * fy) ** 2 + (sigma_cols * fx) ** 2))
+    return np.fft.irfft2(np.fft.rfft2(img) * transfer, s=img.shape).astype(np.float32)
+
+
+def generate_hairline_masks(mask_size=2048, hair_albedo=None):
+    """
+    Where hair roots show on the scalp skin, per hairstyle. The renderer tints the skin with the hair's
+    root colour through this mask, so the scalp between the strands is never bare skin and the hairline
+    fades from skin into hair through fine root stipple instead of ending at the edge of a card.
+
+    Each mask is traced from the style's own hair cards (_hair_footprint), so the painted roots end where
+    the visible hair ends. The analytic hairlines only fence the result in: nothing is painted on skin
+    where that style grows no hair, however close a lock hangs to it.
+    """
+    u = np.linspace(0.0, 1.0, mask_size, endpoint=False)
+    v = np.linspace(0.0, 1.0, mask_size, endpoint=False)
+    UU, VV = np.meshgrid(u, v)
+    v_surf = np.clip((VV - 0.04) / 0.93, 0.0, 1.0)
+    th_grid = ana.theta_grid_nonuniform(mask_size)
+    TH = np.broadcast_to(th_grid[None, :], (mask_size, mask_size))
+    X, Y, Z = ana.evaluate_head_surface(TH, v_surf)
+    ath = np.abs(TH)
+
+    # Root stipple: fine streaks running with the growth direction; more of them switch on as the
+    # root density rises, until the scalp is fully covered
+    streak = 0.62 * _tileable_value_noise(mask_size, mask_size, 300, 1600, seed=71) \
+           + 0.38 * _tileable_value_noise(mask_size, mask_size, 900, 2048, seed=72)
+
+    def stipple(density):
+        cut = 1.0 - 1.10 * density
+        return ana.smoothstep(cut, cut + 0.22, streak) * ana.smoothstep(0.0, 0.08, density)
+
+    # Short / slick grow hair everywhere above the barber hairline; a couple of centimetres behind it
+    # the scalp is covered whatever the cards do
+    z_hl = ana.short_hairline_z(ath)
+    short_fence = ana.smoothstep(z_hl - 0.004, z_hl - 0.001, Z)
+    short_interior = ana.smoothstep(z_hl + 0.022, z_hl + 0.032, Z)
+
+    # Long / medium: scalp everywhere outside the open forehead wedge between the two face-framing locks
+    th_neg = ana.long_hairline_theta(Z, -1.0)
+    th_pos = ana.long_hairline_theta(Z, +1.0)
+    inside = np.minimum(TH - th_neg, th_pos - TH)            # radians into the bare forehead (> 0 inside)
+    long_fence = np.where(Z > ana.LONG_HAIRLINE_TOP_Z, 1.0, ana.smoothstep(0.23, 0.14, inside))
+    temple_up = ana.smoothstep(ana.LONG_HAIRLINE_TEMPLE[1] - 0.006, ana.LONG_HAIRLINE_TEMPLE[1] + 0.018, Z)
+    long_fence = long_fence * temple_up
+    # ... and well behind those locks the scalp is covered whatever the cards do
+    long_interior = np.maximum(ana.smoothstep(ana.LONG_HAIRLINE_TOP_Z, ana.LONG_HAIRLINE_TOP_Z + 0.006, Z),
+                               ana.smoothstep(-0.02, -0.10, inside) * temple_up)
+
+    if hair_albedo is None:
+        hair_albedo = bpy.data.images.load(os.path.join(TEX_DIR, "hair_albedo.png"), check_existing=True)
+    aw, ah = hair_albedo.size
+    hair_px = np.empty(aw * ah * 4, dtype=np.float32)
+    hair_albedo.pixels.foreach_get(hair_px)
+    hair_alpha = hair_px.reshape(ah, aw, 4)[:, :, 3]
+
+    half = mask_size // 2
+    masks = []
+    for name in HAIR_ROOT_STYLES:
+        fence, interior = (long_fence, long_interior) if ("Long" in name or "Medium" in name) else (short_fence, short_interior)
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            masks.append(np.clip(stipple(fence), 0.0, 1.0))
+            continue
+        # Fill the gaps between strands (~1.5 mm), then back to full resolution
+        covered = _blur_periodic(_hair_footprint(obj, hair_alpha, half), 3.5, 6.0)
+        covered = _blur_periodic(np.repeat(np.repeat(covered, 2, axis=0), 2, axis=1), 1.5, 1.5)
+        # Solid roots only where hair lies on both sides (blurred coverage well above one half, which is
+        # its value at a straight hair edge); the edge itself and a little beyond it thin out into stipple
+        density = np.maximum(ana.smoothstep(0.28, 0.80, covered) * fence, interior)
+        masks.append(np.clip(stipple(density), 0.0, 1.0))
+
+    rgba = np.stack([masks[0], masks[1], masks[2], 1.0 - 0.5 * masks[3]], axis=-1).astype(np.float32)
+    assets_dir = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "..", "assets"))
+    save_blender_image("Skin_Hairline_Masks", rgba, os.path.join(assets_dir, "skin_hairline_masks.png"), colorspace="Non-Color")
+
+
+# ---------------------------------------------------------------------------
 # 5. Wire PBR Shader Node Graphs in Blender (glTF 2.0 Export Compatible!)
 # ---------------------------------------------------------------------------
 def build_and_assign_materials(
@@ -1385,6 +1602,7 @@ def build_and_assign_materials(
     img_beard_col, img_stubble_col, img_beard_nrm = generate_beard_textures(size=1024)
     img_garm_col, img_garm_nrm = generate_garment_textures(size=512)
     generate_micropore_and_tension_maps(pore_size=1024, mask_size=skin_res)
+    generate_hairline_masks(mask_size=skin_res, hair_albedo=img_hair_col)
 
     def get_or_clear_mat(name):
         mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
@@ -1629,12 +1847,13 @@ def build_and_assign_materials(
     mat_beard   = build_facial_hair_mat("Avatar_Beard_Mat",   img_beard_col,   nrm_strength=0.30)
     mat_stubble = build_facial_hair_mat("Avatar_Stubble_Mat", img_stubble_col, nrm_strength=0.18)
 
-    # Dedicated warm dark mucosal inner Oral Cavity lining material (slot 1 on Avatar_Head!)
+    # Dedicated warm moist mucosal inner Oral Cavity lining material (slot 1 on Avatar_Head!)
+    # Linear (0.13, 0.026, 0.029) matches sRGB (0.39, 0.18, 0.19) gum_floor for a seamless sulcus transition!
     mat_oral, nt, bsdf = get_or_clear_mat("Avatar_Oral_Mat")
-    bsdf.inputs["Base Color"].default_value = (0.14, 0.042, 0.045, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.56
+    bsdf.inputs["Base Color"].default_value = (0.13, 0.026, 0.029, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.36
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.22
+        bsdf.inputs["Specular IOR Level"].default_value = 0.28
 
     # Solid root Scalp Under-Cap material (slot 1 on hair meshes -> matches hair root color!)
     mat_scalp, nt, bsdf = get_or_clear_mat("Avatar_Scalp_Mat")

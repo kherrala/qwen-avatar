@@ -12,6 +12,7 @@ Coordinate system (Blender standard, glTF-compatible):
 Units: meters (real-world adult human scale).
 """
 import math
+import os
 import numpy as np
 
 # ---------------------------------------------------------------------------
@@ -51,6 +52,11 @@ BUST_BOT_Z   = -0.2150
 # Head crown (classic ideal vertical proportions: eyes sit right at vertical midpoint of head!)
 HEAD_TOP_Z   = 0.1195
 
+# Baked reference-derived reshape field over the (theta, v) surface domain (see build_reshape_map.py)
+RESHAPE_MAP_PATH = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "head_reshape.npz"))
+_RESHAPE_MAP = None  # lazily loaded: ndarray (rows, cols, 3), or False when absent / disabled
+_MASCULINE_FIELD = None  # lazily loaded: (delta, weight, surface grid), or False when absent / disabled
+
 
 def smoothstep(edge0, edge1, x):
     t = np.clip((x - edge0) / (edge1 - edge0 + 1e-12), 0.0, 1.0)
@@ -87,23 +93,126 @@ def eye_aperture_bounds(abs_x):
 def mouth_lip_bounds(abs_x):
     """
     Return (z_upper_vermilion, z_stomion, z_lower_vermilion) at horizontal |x|.
-    Balanced, naturally sculpted lips with crisp Cupid's bow & classic 1 : 1.30 proportion.
+    Natural organically tapered lips with gentle Cupid's bow, relaxed neutral corners,
+    and classic 1 : 1.35 upper-to-lower proportion.
     """
     t = np.clip(abs_x / MOUTH_HALF_W, 0.0, 1.0)
-    z_line = MOUTH_Z - 0.0004 * gauss(abs_x, 0.0, 0.0052) + 0.0012 * (t ** 1.9)
-    cupid_peaks = 0.0016 * gauss(abs_x, 0.0048, 0.0036) - 0.0009 * gauss(abs_x, 0.0, 0.0024)
+    z_line = MOUTH_Z - 0.0003 * gauss(abs_x, 0.0, 0.0055) + 0.0005 * (t ** 2.0)
+    cupid_peaks = 0.0012 * gauss(abs_x, 0.0046, 0.0036) - 0.00065 * gauss(abs_x, 0.0, 0.0024)
     cos_t = np.maximum(np.cos(0.5 * np.pi * t), 0.0)
-    upper_env = cos_t ** 0.65
-    lower_env = cos_t ** 0.72
-    z_up = z_line + 0.0061 * upper_env + cupid_peaks * (1.0 - t)
-    z_lo = z_line - 0.0079 * lower_env
+    upper_env = cos_t ** 1.02
+    lower_env = cos_t ** 1.12
+    z_up = z_line + 0.0054 * upper_env + cupid_peaks * ((1.0 - t) ** 1.2)
+    z_lo = z_line - 0.0073 * lower_env
     return z_up, z_line, z_lo
 
 
-def evaluate_head_surface(theta, v_param):
+def reshape_delta(theta, v_param):
+    """
+    Bilinear lookup of the baked reshape field (metres) at surface parameters (theta, v).
+    The field lives in the surface's own parameter domain, so the mesh, every UV-registered
+    texture and all surface-following parts pick up the same form. Returns zeros when no
+    map has been baked (see build_reshape_map.py) or AVATAR_RESHAPE=0.
+    """
+    global _RESHAPE_MAP
+    theta = np.asarray(theta, dtype=np.float64)
+    v = np.asarray(v_param, dtype=np.float64)
+    if _RESHAPE_MAP is None:
+        _RESHAPE_MAP = False
+        if os.environ.get("AVATAR_RESHAPE", "1") != "0" and os.path.isfile(RESHAPE_MAP_PATH):
+            _RESHAPE_MAP = np.load(RESHAPE_MAP_PATH)["delta"].astype(np.float64)
+    if _RESHAPE_MAP is False:
+        zero = np.zeros(np.broadcast(theta, v).shape)
+        return zero, zero, zero
+    rows, cols, _ = _RESHAPE_MAP.shape
+    # Columns span theta in [-pi, pi) and wrap around; rows span v in [0, 1]
+    fc = (theta + np.pi) / (2.0 * np.pi) * cols
+    c0 = np.floor(fc).astype(np.int64)
+    tc = fc - c0
+    c0 %= cols
+    c1 = (c0 + 1) % cols
+    fr = np.clip(v, 0.0, 1.0) * (rows - 1)
+    r0 = np.minimum(np.floor(fr).astype(np.int64), rows - 2)
+    tr = fr - r0
+    r1 = r0 + 1
+    m = _RESHAPE_MAP
+    out = []
+    for k in range(3):
+        top = m[r0, c0, k] * (1.0 - tc) + m[r0, c1, k] * tc
+        bot = m[r1, c0, k] * (1.0 - tc) + m[r1, c1, k] * tc
+        out.append(top * (1.0 - tr) + bot * tr)
+    return out[0], out[1], out[2]
+
+
+def reference_masculine_delta(pts):
+    """
+    Reference-derived masculine form at 3D points on or near the (reshaped) skin.
+    Returns (delta (N, 3) in metres, weight (N,) in 0..1), or None when no map has been baked.
+    `delta` already fades out with `weight`; callers blend their own shape by (1 - weight).
+    """
+    global _MASCULINE_FIELD
+    if _MASCULINE_FIELD is None:
+        _MASCULINE_FIELD = False
+        if os.environ.get("AVATAR_RESHAPE", "1") != "0" and os.path.isfile(RESHAPE_MAP_PATH):
+            data = np.load(RESHAPE_MAP_PATH)
+            if "masculine_delta" in data:
+                delta = data["masculine_delta"].astype(np.float64)
+                rows, cols, _ = delta.shape
+                theta = -np.pi + 2.0 * np.pi * np.arange(cols) / cols
+                th, vv = np.meshgrid(theta, np.linspace(0.0, 1.0, rows))
+                gx, gy, gz = evaluate_head_surface(th, vv)
+                _MASCULINE_FIELD = (delta, data["masculine_weight"].astype(np.float64), np.stack([gx, gy, gz], axis=-1))
+    if _MASCULINE_FIELD is False:
+        return None
+    delta, weight, grid = _MASCULINE_FIELD
+    rows, cols, _ = delta.shape
+    pts = np.asarray(pts, dtype=np.float64)
+
+    # Coarse guess of the surface parameters from height and angle around the head's axis...
+    row_z = grid[..., 2].mean(axis=1)
+    order = np.argsort(row_z)
+    axis_y = 0.5 * (grid[:, cols // 2, 1] + grid[:, 0, 1])  # midway between front (theta 0) and back (theta -pi)
+    r_guess = np.interp(pts[:, 2], row_z[order], order.astype(np.float64))
+    y_c = np.interp(pts[:, 2], row_z[order], axis_y[order])
+    c_guess = (np.arctan2(pts[:, 0], -(pts[:, 1] - y_c)) + np.pi) / (2.0 * np.pi) * cols
+
+    # ...then the truly nearest surface sample within a small window around it
+    reach = 8
+    offs = np.arange(-reach, reach + 1)
+    out_delta = np.zeros((len(pts), 3))
+    out_weight = np.zeros(len(pts))
+    for start in range(0, len(pts), 4096):
+        sl = slice(start, start + 4096)
+        rr = np.clip(np.rint(r_guess[sl]).astype(np.int64)[:, None] + offs[None, :], 0, rows - 1)
+        cc = (np.rint(c_guess[sl]).astype(np.int64)[:, None] + offs[None, :]) % cols
+        cand = grid[rr[:, :, None], cc[:, None, :]]                      # (n, 2*reach+1, 2*reach+1, 3)
+        dist = np.linalg.norm(cand - pts[sl][:, None, None, :], axis=-1).reshape(len(rr), -1)
+        best = np.argmin(dist, axis=1)
+        bi, bj = np.unravel_index(best, (len(offs), len(offs)))
+        br = rr[np.arange(len(rr)), bi]
+        bc = cc[np.arange(len(cc)), bj]
+        # Points away from the skin (hair, garment) are left alone
+        near = smoothstep(0.015, 0.006, dist[np.arange(len(rr)), best])
+        out_delta[sl] = delta[br, bc] * near[:, None]
+        out_weight[sl] = weight[br, bc] * near
+    return out_delta, out_weight
+
+
+def reshape_midline_shift(z_lo, z_hi):
+    """Mean front-to-back move (metres, +Y = backward) the reshape gives the front midline between two heights."""
+    v = np.linspace(0.0, 1.0, 4000)
+    zero = np.zeros_like(v)
+    _, y0, z0 = evaluate_head_surface(zero, v, reshape=False)
+    _, y1, _ = evaluate_head_surface(zero, v, reshape=True)
+    band = (z0 >= z_lo) & (z0 <= z_hi)
+    return float(np.mean(y1[band] - y0[band])) if np.any(band) else 0.0
+
+
+def evaluate_head_surface(theta, v_param, reshape=True):
     """
     Vectorized parametric surface evaluator for an attractive adult female
     head, slender neck, and upper bust.
+    reshape=False returns the purely analytic surface (used to bake the reshape map itself).
     """
     theta = np.asarray(theta, dtype=np.float64)
     v = np.asarray(v_param, dtype=np.float64)
@@ -128,19 +237,19 @@ def evaluate_head_surface(theta, v_param):
     temple_plane  = 0.0012 * gauss(Z, 0.044, 0.020) * (np.abs(s_th) ** 2) * smoothstep(0.32, 0.95, abs_th) * smoothstep(1.85, 1.15, abs_th)
     rx_head = 0.0685 * crown_scale + parietal_full - temple_plane
 
-    # Exact anthropometric oval lower-face taper (smooth elliptical curve -> ZERO hex kink, ZERO Lego U-block!):
-    # Z=+0.010 -> 68.5mm | Z=-0.036 -> 58.8mm | Z=-0.054 (gonion) -> 50.0mm | Z=-0.068 -> 40.2mm | Z=-0.077 -> 31.3mm
-    t_oval = np.clip((0.010 - Z) / 0.095, 0.0, 1.0)
-    oval_scale = np.sqrt(np.clip(1.0 - 0.92 * (t_oval ** 1.72), 0.05, 1.0))
-    jaw_blend = smoothstep(2.45, 0.25, abs_th)
+    # Exact anthropometric oval lower-face taper (full elliptical curve across front & lateral jaw -> ZERO angular corner!):
+    # Z=+0.006 -> 68.5mm | Z=-0.020 -> 65.1mm | Z=-0.040 -> 58.8mm | Z=-0.054 (gonion) -> 52.0mm | Z=-0.066 -> 43.8mm | Z=-0.076 -> 34.2mm
+    t_oval = np.clip((0.006 - Z) / 0.090, 0.0, 1.0)
+    oval_scale = np.sqrt(np.clip(1.0 - 0.88 * (t_oval ** 1.80), 0.10, 1.0))
+    jaw_blend = smoothstep(2.55, 1.48, abs_th)
     rx_head = np.maximum(rx_head * (1.0 - (1.0 - oval_scale) * jaw_blend), 0.001)
 
-    # Front depth (-Y): strong upright forehead -> balanced midface -> delicate graceful feminine chin
+    # Front depth (-Y): strong upright forehead -> balanced midface -> smooth graceful feminine chin
     ry_front_head = (
         0.0862 * crown_scale
         - 0.0014 * smoothstep(0.062, 0.108, Z)
         - 0.0026 * smoothstep(-0.024, -0.062, Z)
-        - 0.0068 * smoothstep(-0.070, -0.080, Z)
+        - 0.0052 * smoothstep(-0.064, -0.084, Z)
     )
     # Natural anatomical occiput (rounded back of skull curving cleanly inward into the nape!)
     occiput_curve = 0.0050 * gauss(Z, 0.040, 0.028)
@@ -170,9 +279,9 @@ def evaluate_head_surface(theta, v_param):
     jaw_front_z = -0.0780 + 0.0245 * (u_jaw ** 1.65)
     nape_blend = smoothstep(1.52, 2.38, abs_th)
     jawline_z = jaw_front_z * (1.0 - nape_blend) + (-0.0420) * nape_blend
-    # Smooth organic chin-to-submental & jaw-to-neck roll (zero hard silhouette corner!)
-    trans_w = 0.0100 * smoothstep(1.10, 0.15, abs_th) + 0.0220 * smoothstep(0.25, 1.95, abs_th)
-    head_mask = smoothstep(jawline_z - trans_w, jawline_z + trans_w * 0.75, Z)
+    # Smooth organic chin-to-submental & jaw-to-neck roll (zero hard silhouette corner or sub-ear dent!)
+    trans_w = 0.0125 * smoothstep(1.10, 0.15, abs_th) + 0.0255 * smoothstep(0.25, 1.95, abs_th)
+    head_mask = smoothstep(jawline_z - trans_w, jawline_z + trans_w * 0.78, Z)
 
     rx_body   = rx_neck   * (1.0 - bust_t) + rx_bust   * bust_t
     ry_body_f = ry_neck_f * (1.0 - bust_t) + ry_bust_f * bust_t
@@ -205,10 +314,10 @@ def evaluate_head_surface(theta, v_param):
     dY -= 0.0028 * brow_arch * is_front
 
     # --- 3B. True Recessed Bony Orbital Sockets (Eyeballs sit naturally INSIDE orbit, ZERO frog-eye bulge!) ---
-    orbit_d = np.sqrt(((abs_x - EYE_CENTER_X) / 0.0205) ** 2 + ((Z - EYE_CENTER_Z) / 0.0135) ** 2)
-    orbit_hollow = np.exp(-0.5 * (orbit_d ** 2.3))
-    dY += 0.0092 * orbit_hollow * is_front
-    dY += 0.0030 * gauss2(abs_x, Z, 0.0148, 0.0195, 0.0055, 0.0070) * is_front
+    orbit_d = np.sqrt(((abs_x - EYE_CENTER_X) / 0.0215) ** 2 + ((Z - EYE_CENTER_Z) / 0.0142) ** 2)
+    orbit_hollow = np.exp(-0.5 * (orbit_d ** 2.1))
+    dY += 0.0076 * orbit_hollow * is_front
+    dY += 0.0026 * gauss2(abs_x, Z, 0.0148, 0.0195, 0.0058, 0.0072) * is_front
 
     # --- 3C. Sculpted Upper & Lower Eyelids + Soft Supratarsal Fold ---
     z_up_lid, z_lo_lid, _ = eye_aperture_bounds(np.clip(abs_x, EYE_INNER_X, EYE_OUTER_X))
@@ -216,19 +325,19 @@ def evaluate_head_surface(theta, v_param):
 
     upper_lid_bulge = gauss(Z, z_up_lid + 0.0026, 0.0028) * lid_x_env
     upper_lid_crease = gauss(Z, z_up_lid + 0.0058, 0.0017) * lid_x_env
-    lower_lid_bulge = gauss(Z, z_lo_lid - 0.0020, 0.0023) * lid_x_env
+    lower_lid_bulge = gauss(Z, z_lo_lid - 0.0020, 0.0024) * lid_x_env
 
-    dY -= 0.0038 * upper_lid_bulge * is_front
-    dY += 0.0022 * upper_lid_crease * is_front
-    dY -= 0.0026 * lower_lid_bulge * is_front
+    dY -= 0.0036 * upper_lid_bulge * is_front
+    dY += 0.0020 * upper_lid_crease * is_front
+    dY -= 0.0019 * lower_lid_bulge * is_front
 
     # --- 3D. Natural Balanced Cheekbones, Malar Fat Pad & Smooth Buccal Contour ---
     malar = gauss2(abs_x, Z, 0.038, 0.004, 0.021, 0.016)
     zyg_arch = gauss2(abs_x, Z, 0.052, 0.010, 0.015, 0.011)
     dY -= (0.0068 * malar + 0.0022 * zyg_arch) * is_front
     dX += np.sign(X) * (0.0032 * gauss2(abs_x, Z, 0.049, 0.008, 0.017, 0.015) + 0.0014 * zyg_arch) * is_front
-    tear_trough_rest = gauss2(abs_x, Z, 0.026, 0.0080, 0.012, 0.0036) * is_front
-    dY += 0.0012 * tear_trough_rest
+    tear_trough_rest = gauss2(abs_x, Z, 0.026, 0.0080, 0.013, 0.0042) * is_front
+    dY += 0.0005 * tear_trough_rest
     cheek_sub = gauss2(abs_x, Z, 0.041, -0.031, 0.016, 0.018)
     modiolus  = gauss2(abs_x, Z, MOUTH_HALF_W + 0.0075, MOUTH_Z + 0.0015, 0.0075, 0.0085)
     nl_x_rest = 0.0165 + 0.44 * np.clip(-0.012 - Z, 0.0, 0.030)
@@ -261,55 +370,56 @@ def evaluate_head_surface(theta, v_param):
     infratip = gauss2(abs_x, Z, 0.0, -0.0138, 0.0048, 0.0032)
     dY -= 0.0022 * infratip * is_front
 
-    # Defined columella separating the two naturally downward-facing nostrils
-    columella = gauss2(abs_x, Z, 0.0, -0.0160, 0.0021, 0.0030)
-    dY -= 0.0028 * columella * is_front
+    # Defined columella separating the two real carved 3D nostrils
+    columella = gauss2(abs_x, Z, 0.0, -0.0162, 0.0022, 0.0032)
+    dY -= 0.0031 * columella * is_front
 
-    # Natural sculpted alar wings curving smoothly around the nostrils
-    ala_wing = gauss2(abs_x, Z, 0.0102, -0.0138, 0.0040, 0.0036)
-    dY -= 0.0046 * ala_wing * is_front
-    dX += np.sign(X) * 0.0014 * ala_wing * is_front
-    alar_groove = gauss2(abs_x, Z, 0.0144, -0.0132, 0.0024, 0.0040)
-    dY += 0.0018 * alar_groove * is_front
+    # Natural sculpted alar wings curving smoothly around the real 3D nostril openings
+    ala_wing = gauss2(abs_x, Z, 0.0108, -0.0148, 0.0042, 0.0038)
+    dY -= 0.0050 * ala_wing * is_front
+    dX += np.sign(X) * 0.0018 * ala_wing * is_front
+    alar_groove = gauss2(abs_x, Z, 0.0150, -0.0138, 0.0024, 0.0042)
+    dY += 0.0020 * alar_groove * is_front
 
-    # Naturally angled downward teardrop nostrils (subtle from front, realistic in 3/4 & low angle!)
-    nar_dx = (abs_x - 0.0054) * 0.90 + (Z + 0.0164) * 0.43
-    nar_dz = -(abs_x - 0.0054) * 0.43 + (Z + 0.0164) * 0.90
-    nostril = np.exp(-0.5 * ((nar_dx / 0.0025) ** 2 + (nar_dz / 0.0014) ** 2))
-    dY += 0.0052 * nostril * is_front
-    dZ += 0.0048 * nostril * is_front
+    # Gentle nostril-floor dip right where the real 3D nostril opening & nasal cavity are carved
+    nar_dx = (abs_x - 0.0057) * 0.88 + (Z + 0.0172) * 0.47
+    nar_dz = -(abs_x - 0.0057) * 0.47 + (Z + 0.0172) * 0.88
+    nostril = np.exp(-0.5 * ((nar_dx / 0.0028) ** 2 + (nar_dz / 0.0018) ** 2))
+    dY += 0.0024 * nostril * is_front
+    dZ += 0.0020 * nostril * is_front
 
     # --- 3F. Classical Harmonious Sculpted Lips (Restrained Muzzle -> Harmonizes with Chin!) ---
     muzzle = gauss2(abs_x, Z, 0.0, -0.0365, 0.027, 0.018)
     dY -= 0.0022 * muzzle * is_front
 
-    philtrum_z = smoothstep(-0.016, -0.020, Z) * smoothstep(-0.031, -0.027, Z)
-    dY += 0.0013 * gauss(abs_x, 0.0, 0.0024) * philtrum_z * is_front
-    dY -= 0.0008 * gauss(abs_x, 0.0042, 0.0019) * philtrum_z * is_front
+    philtrum_z = smoothstep(-0.017, -0.021, Z) * smoothstep(-0.0315, -0.0275, Z)
+    dY += 0.0014 * gauss(abs_x, 0.0, 0.0024) * philtrum_z * is_front
+    dY -= 0.0010 * gauss(abs_x, 0.0044, 0.0020) * philtrum_z * is_front
 
     z_lip_u, z_lip_m, z_lip_l = mouth_lip_bounds(abs_x)
-    lip_x_mask = smoothstep(MOUTH_HALF_W + 0.0032, MOUTH_HALF_W - 0.0032, abs_x)
+    lip_x_mask = smoothstep(MOUTH_HALF_W + 0.0015, MOUTH_HALF_W - 0.0050, abs_x)
 
     u_mid = 0.5 * (z_lip_u + z_lip_m)
-    u_half = np.maximum(0.5 * (z_lip_u - z_lip_m), 0.0015)
-    upper_lip_shape = np.exp(-0.5 * (((Z - u_mid) / (u_half * 0.80)) ** 2)) * lip_x_mask
-    upper_white_roll = gauss(Z, z_lip_u, 0.0014) * lip_x_mask
+    u_half = np.maximum(0.5 * (z_lip_u - z_lip_m), 0.0014)
+    upper_lip_shape = np.exp(-0.5 * (((Z - u_mid) / (u_half * 0.86)) ** 2)) * lip_x_mask
+    upper_white_roll = gauss(Z, z_lip_u, 0.0013) * smoothstep(0.014, 0.004, abs_x) * lip_x_mask
 
     l_mid = 0.5 * (z_lip_m + z_lip_l)
-    l_half = np.maximum(0.5 * (z_lip_m - z_lip_l), 0.0015)
-    lower_lip_shape = np.exp(-0.5 * (((Z - l_mid) / (l_half * 0.84)) ** 2)) * lip_x_mask
+    l_half = np.maximum(0.5 * (z_lip_m - z_lip_l), 0.0014)
+    lower_lip_shape = np.exp(-0.5 * (((Z - l_mid) / (l_half * 0.88)) ** 2)) * lip_x_mask
 
-    lip_seam = gauss(Z, z_lip_m, 0.0014) * lip_x_mask
-    corner_tuck = gauss2(abs_x, Z, MOUTH_HALF_W + 0.0005, MOUTH_Z + 0.0010, 0.0036, 0.0036)
-    upper_tubercle = gauss2(abs_x, Z, 0.0, u_mid - 0.0008, 0.0046, 0.0026) * lip_x_mask
-    lower_pillows  = gauss2(abs_x, Z, 0.0062, l_mid, 0.0056, 0.0032) * lip_x_mask
-    lower_c_dip    = gauss2(abs_x, Z, 0.0, l_mid + 0.0005, 0.0022, 0.0028) * lip_x_mask
+    lip_seam = gauss(Z, z_lip_m, 0.0013) * lip_x_mask
+    corner_tuck = gauss2(abs_x, Z, MOUTH_HALF_W + 0.0008, MOUTH_Z + 0.0004, 0.0045, 0.0042)
+    upper_tubercle = gauss2(abs_x, Z, 0.0, u_mid - 0.0005, 0.0046, 0.0025) * lip_x_mask
+    lower_pillows  = gauss2(abs_x, Z, 0.0060, l_mid, 0.0058, 0.0032) * lip_x_mask
+    lower_c_dip    = gauss2(abs_x, Z, 0.0, l_mid + 0.0004, 0.0022, 0.0026) * lip_x_mask
 
-    dY -= (0.0044 * upper_lip_shape + 0.0009 * upper_tubercle) * is_front
-    dY -= 0.0009 * upper_white_roll * is_front
-    dY -= (0.0046 * lower_lip_shape + 0.0008 * lower_pillows - 0.0004 * lower_c_dip) * is_front
-    dY += 0.0026 * lip_seam * is_front
-    dY += 0.0022 * corner_tuck * is_front
+    # Sculpted 3D natural lip fullness: upper lip slightly proud of lower lip, soft relaxed corners, clean stomion seal
+    dY -= (0.0046 * upper_lip_shape + 0.0009 * upper_tubercle) * is_front
+    dY -= 0.0005 * upper_white_roll * is_front
+    dY -= (0.0041 * lower_lip_shape + 0.0009 * lower_pillows - 0.0003 * lower_c_dip) * is_front
+    dY += 0.0018 * lip_seam * is_front
+    dY += 0.0011 * corner_tuck * is_front
 
     # --- 3G. Graceful Mentolabial Curve & Delicate Naturally Proportioned Feminine Chin ---
     # Natural soft mentolabial sulcus right below lower lip
@@ -319,21 +429,22 @@ def evaluate_head_surface(theta, v_param):
     # Restrained, softly rounded mental protuberance (~3-4mm behind lower lip -> graceful feminine profile!)
     chin_pad = gauss2(abs_x, Z, 0.0, -0.0685, 0.0160, 0.0092)
     dY -= 0.0040 * chin_pad * is_front
-    # Subtle soft submental roll cleanly underneath the shortened chin bottom (-0.0782)
-    chin_under_tuck = gauss2(abs_x, Z, 0.0, -0.0782, 0.021, 0.0052) * is_front
-    dY += 0.0018 * chin_under_tuck
 
     # Ultra-soft natural feminine mandibular contour (zero sticking-out corner!)
     gonion = gauss2(abs_x, Z, 0.046, -0.052, 0.016, 0.016) * smoothstep(0.85, 1.38, abs_th) * smoothstep(2.00, 1.45, abs_th)
     dX += np.sign(X) * 0.0004 * gonion * head_mask
 
+    # Recessed cranial auditory-meatus pocket directly behind the ear concha so skull skin NEVER pokes into the ear bowl!
+    ear_recess = gauss2(Z, abs_th, 0.006, 1.66, 0.015, 0.24) * head_mask
+    dX -= np.sign(X) * 0.0090 * ear_recess
+
     # --- 3H. Anatomical Neck Structure (Hyoid Plane, Larynx/Trachea, Bifurcated SCM, Clavicles & Trapezius) ---
     neck_mask = smoothstep(-0.076, -0.096, Z) * smoothstep(-0.166, -0.132, Z)
     neck_front = smoothstep(1.35, 0.20, abs_th)
 
-    # 1. Clean hyoid / suprahyoid cervicomental transition (avoids hollow under-chin pinch)
-    hyoid_plane = gauss2(abs_x, Z, 0.0, -0.094, 0.018, 0.0085) * neck_front
-    dY -= 0.0012 * hyoid_plane
+    # 1. Smooth taut suprahyoid cervicomental transition (avoids any double-chin fold under chin!)
+    hyoid_plane = gauss2(abs_x, Z, 0.0, -0.098, 0.019, 0.0095) * neck_front
+    dY -= 0.0004 * hyoid_plane
 
     # 2. Subtle base anterior laryngeal & tracheal column (refined feminine; masculine morph sculpts full Adam's apple!)
     larynx_base = gauss2(abs_x, Z, 0.0, -0.114, 0.0095, 0.014) * neck_front
@@ -379,6 +490,13 @@ def evaluate_head_surface(theta, v_param):
     Y = Y + dY
     Z = Z + dZ
 
+    # Reference-derived facial form (MakeHuman, CC0) layered over the analytic surface
+    if reshape:
+        rX, rY, rZ = reshape_delta(theta, v)
+        X = X + rX
+        Y = Y + rY
+        Z = Z + rZ
+
     # 4. Exact Eyeball-Wrapping Lid Safety Envelope
     # Guarantees orbital eyelid skin wraps cleanly ~2.2mm IN FRONT of the spherical eyeball!
     ex = np.where(X >= 0.0, EYE_CENTER_X, -EYE_CENTER_X)
@@ -407,3 +525,71 @@ def theta_grid_nonuniform(n_cols=112):
     th_pos = np.pi * (0.44 * s + 0.56 * (s ** 1.88))
     th_neg = -th_pos[1:][::-1]
     return np.concatenate([th_neg, th_pos[:-1]])
+
+
+# Hair card atlas: this many strand tiles side by side along U
+# (generate_textures.HAIR_CARD_VARIANTS paints them, build_head_mesh.add_ribbon maps cards onto them)
+HAIR_ATLAS_TILES = 5
+
+
+# ---------------------------------------------------------------------------
+# Hairlines (shared by the hair card builder and the painted hair-root mask on the skin)
+# ---------------------------------------------------------------------------
+def short_hairline_z(ath):
+    """
+    Height of the short / slick hairline at absolute azimuth `ath` (0 = front, pi = back). Vectorized.
+    Open temples (ath ~0.60..0.85: Z ~0.074 -> 0.056), a full sideburn right in front of the ear
+    (ath ~1.18..1.38: Z = 0.008), a tight arch over the ear helix (ath ~1.56) and a tapered nape
+    down to Z = -0.044 at the back.
+    """
+    ath = np.asarray(ath, dtype=np.float64)
+    w_side = smoothstep(0.84, 1.22, ath)
+    w_back = smoothstep(1.60, 1.98, ath)
+    z_front = 0.071 + 0.0055 * np.exp(-0.5 * (((ath - 0.62) / 0.22) ** 2))
+    z_lim = z_front * (1.0 - w_side) + 0.008 * w_side
+    z_lim = z_lim * (1.0 - w_back) + (-0.044) * w_back
+    return z_lim + 0.038 * np.exp(-0.5 * (((ath - 1.56) / 0.11) ** 2))
+
+
+# Long / medium styles: side part and the innermost face-framing lock on each side of it
+# (build_head_mesh Tier 3 with s_loc = 0). That lock's path is the visible front hairline.
+LONG_PART_THETA = 0.24
+LONG_HAIRLINE_TOP_Z = 0.109
+LONG_HAIRLINE_TEMPLE = (0.94, 0.022)  # (|theta|, z) where the lock reaches the temple
+
+
+def long_hairline_theta(z, side):
+    """Azimuth of the long / medium front hairline at height z on `side` (-1 or +1). Vectorized."""
+    fs = np.linspace(0.0, 1.0, 240)
+    th = (LONG_PART_THETA + side * 0.04) + (side * LONG_HAIRLINE_TEMPLE[0] - (LONG_PART_THETA + side * 0.04)) * (fs ** 0.78)
+    zc = LONG_HAIRLINE_TOP_Z + (LONG_HAIRLINE_TEMPLE[1] - LONG_HAIRLINE_TOP_Z) * (fs ** 1.32) + 0.0045 * np.sin(np.pi * fs)
+    order = np.argsort(zc)
+    return np.interp(np.asarray(z, dtype=np.float64), zc[order], th[order])
+
+
+def surface_coords(points, iterations=4):
+    """
+    Inverse of evaluate_head_surface for points on or near the head. Returns (theta, v, height): the
+    surface parameters under each point (same azimuth, same Z) and its distance outside the skin along
+    the surface normal (negative inside). Vectorized over an (N, 3) array.
+    """
+    p = np.asarray(points, dtype=np.float64)
+    az = np.arctan2(p[:, 0], -p[:, 1])
+    v_ref = np.linspace(0.0, 1.0, 4097)
+    z_ref = evaluate_head_surface(np.zeros_like(v_ref), v_ref, reshape=False)[2]
+    theta = az.copy()
+    v = np.interp(p[:, 2], z_ref, v_ref)
+    for _ in range(iterations):
+        X, Y, Z = evaluate_head_surface(theta, v)
+        theta = theta + (az - np.arctan2(X, -Y) + np.pi) % (2.0 * np.pi) - np.pi
+        theta = (theta + np.pi) % (2.0 * np.pi) - np.pi
+        v = np.interp(np.interp(v, v_ref, z_ref) + (p[:, 2] - Z), z_ref, v_ref)
+    X, Y, Z = evaluate_head_surface(theta, v)
+    # Radial gap -> distance along the normal: the skin leans inward toward the crown
+    eps = 2e-3
+    Xa, Ya, Za = evaluate_head_surface(theta, np.clip(v - eps, 0.0, 1.0))
+    Xb, Yb, Zb = evaluate_head_surface(theta, np.clip(v + eps, 0.0, 1.0))
+    slope = (np.hypot(Xb, Yb) - np.hypot(Xa, Ya)) / np.maximum(Zb - Za, 1e-9)
+    height = (np.hypot(p[:, 0], p[:, 1]) - np.hypot(X, Y)) / np.sqrt(1.0 + slope * slope)
+    # Points above the crown or below the bust have no surface at their Z
+    return theta, v, height + np.abs(p[:, 2] - Z)

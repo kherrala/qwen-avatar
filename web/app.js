@@ -1,8 +1,9 @@
-import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo22";
+import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo31";
 import { SpeechEngine } from "./speech_engine.js?v=cues1";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural1";
-import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues1";
+import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues3";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";
+import { MumbleModeController } from "./mumble_mode.js?v=3";
 
 const appEl = document.getElementById("app");
 const canvas = document.getElementById("avatar-canvas");
@@ -72,8 +73,10 @@ const avatar = new AvatarController(canvas);
 const strata = new StrataClient();
 const conversation = [];
 let activePreset = "feminine";
+let strataOnline = false;
 // Synchronized chat-bubble reveal state so transcript text appears in lockstep with spoken TTS audio!
 let activeReplySync = null;
+let mumbleMode = null;
 
 function setAppState(state, labelText) {
   appEl.dataset.state = state;
@@ -169,7 +172,10 @@ const speech = new SpeechEngine({
   },
   onSpeakEnd: () => {
     avatar.stopSpeaking();
-    avatar.setMood("neutral");
+    const keptByMumble = Boolean(mumbleMode && mumbleMode.handleSpeechEnd());
+    if (!keptByMumble) {
+      avatar.setMood("neutral");
+    }
     // Ensure final clean text is displayed once speech finishes or is interrupted
     if (activeReplySync && activeReplySync.done && activeReplySync.bubble && activeReplySync.finalText) {
       activeReplySync.bubble.textContent = activeReplySync.finalText;
@@ -177,7 +183,7 @@ const speech = new SpeechEngine({
       activeReplySync = null;
     }
     if (appEl.dataset.state === "speaking") {
-      setAppState("idle", speech.wantListening ? "Listening..." : "Idle · Ready to chat");
+      setAppState("idle", keptByMumble ? statusLabel.textContent : (speech.wantListening ? "Listening..." : "Idle · Ready to chat"));
     }
   },
   onError: (msg) => {
@@ -221,7 +227,7 @@ async function loadPreset(preset) {
   btnPresetFem.classList.toggle("active", preset === "feminine");
   btnPresetMasc.classList.toggle("active", preset === "masculine");
 
-  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=13" : "/assets/avatar_default.glb?v=13";
+  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=16" : "/assets/avatar_default.glb?v=16";
   // Set clean default hair, color, beard & makeup for the chosen preset (all live-switchable afterwards!)
   const defHair   = preset === "masculine" ? "short" : "long";
   const defColor  = preset === "masculine" ? "dark_brown" : "chestnut";
@@ -287,6 +293,7 @@ async function connectStrata() {
 
   try {
     const models = await strata.fetchModels();
+    strataOnline = true;
     strataDot.className = "status-dot online";
     if (models.length) {
       selectModel.innerHTML = "";
@@ -302,6 +309,7 @@ async function connectStrata() {
       statusLabel.textContent = `Connected to Strata (${strata.model})`;
     }
   } catch (err) {
+    strataOnline = false;
     strataDot.className = "status-dot offline";
     statusLabel.textContent = `Strata offline (${err.message}) · Demo animations active`;
   }
@@ -311,6 +319,7 @@ async function sendUserMessage(text) {
   const clean = (text || "").trim();
   if (!clean) return;
 
+  stopMumbleMode({ silent: true });
   speech.cancelSpeech();
   strata.abort();
 
@@ -382,11 +391,13 @@ async function sendUserMessage(text) {
         }
       },
     });
+    strataOnline = true;
     strataDot.className = "status-dot online";
     return reply;
   } catch (err) {
     if (activeReplySync === replySync) activeReplySync = null;
     if (err.name === "AbortError") return;
+    strataOnline = false;
     strataDot.className = "status-dot offline";
     const errMsg = `Could not reach Strata at ${strata.baseUrl}: ${err.message}`;
     assistantBubble.textContent = errMsg;
@@ -563,7 +574,6 @@ if (selectNeuralVoice) {
   selectNeuralVoice.addEventListener("change", () => { speech.neuralVoice = selectNeuralVoice.value; });
 }
 if (chkNeuralTts) chkNeuralTts.addEventListener("change", applyNeuralTts);
-applyNeuralTts();
 
 function syncActiveGroup(selector, dataKey, value) {
   document.querySelectorAll(selector).forEach((el) => {
@@ -1660,10 +1670,14 @@ btnResetMorphs.addEventListener("click", () => {
 });
 
 btnMic.addEventListener("click", () => {
+  if (!speech.isListening && !speech.wantListening) {
+    stopMumbleMode({ silent: true });
+  }
   speech.toggleListening();
 });
 
 btnInterrupt.addEventListener("click", () => {
+  stopMumbleMode({ silent: true });
   strata.abort();
   speech.cancelSpeech();
   setAppState("idle", "Interrupted · Ready");
@@ -1715,13 +1729,83 @@ function stopReel() {
 
 function highlightMoodPill(mood) {
   document.querySelectorAll(".pill[data-demo]").forEach((p) => {
-    if (p.dataset.demo !== "reel" && p.dataset.demo !== "talk") {
+    if (p.dataset.demo !== "reel" && p.dataset.demo !== "talk" && p.dataset.demo !== "mumble" && p.dataset.demo !== "vision") {
       p.classList.toggle("active", p.dataset.demo === mood);
     }
   });
 }
 
+// ---------------------------------------------------------------------------
+// Endless Finnish Disgruntled-Wife Mumble Mode ("Nalkutus-tila")
+// ---------------------------------------------------------------------------
+const pillMumbleMode = document.getElementById("pill-mumble-mode");
+
+mumbleMode = new MumbleModeController({
+  avatar,
+  speech,
+  strata,
+  isStrataOnline: () => {
+    if (!strataOnline) return false;
+    strata.baseUrl = inputStrataUrl.value.trim() || strata.baseUrl;
+    strata.apiKey = inputApiKey ? inputApiKey.value.trim() : "";
+    strata.useProxy = chkUseProxy.checked;
+    strata.model = selectModel.value || strata.model;
+    return true;
+  },
+  onStrataOffline: () => {
+    strataOnline = false;
+    strataDot.className = "status-dot offline";
+  },
+  onAppendBubble: (text, meta) => {
+    const bubble = appendMessage("assistant mumble", `😤 “${text}”`);
+    if (meta?.source === "strata") {
+      bubble.title = "Improvised live via Strata";
+    }
+    // Keep endless transcript bounded so DOM stays fast over long sessions
+    while (chatMessages.children.length > 60) {
+      chatMessages.removeChild(chatMessages.firstElementChild);
+    }
+    return bubble;
+  },
+  onStatus: (msg) => {
+    statusLabel.textContent = msg;
+  },
+  onStateChange: (active) => {
+    if (pillMumbleMode) {
+      pillMumbleMode.classList.toggle("active", active);
+      pillMumbleMode.textContent = active ? "⏹ Stop Mumbling" : "😤 Mumble Mode (FI)";
+    }
+  },
+});
+
+function stopMumbleMode({ silent = false } = {}) {
+  if (mumbleMode && mumbleMode.active) {
+    mumbleMode.stop({ silent });
+  }
+}
+
+function toggleMumbleMode() {
+  if (mumbleMode.active) {
+    mumbleMode.stop();
+    speech.cancelSpeech();
+    showLookToast?.("😌 Nalkutus-tila pysäytetty");
+    return;
+  }
+  stopReel();
+  if (visionActive) stopFaceMirror();
+  strata.abort();
+  speech.cancelSpeech();
+  highlightMoodPill("");
+  mumbleMode.start();
+  showLookToast?.(
+    strataOnline
+      ? "😤 Nalkutus-tila päällä (Strata-impro + FI)"
+      : "😤 Nalkutus-tila päällä (loputon FI-mutina)"
+  );
+}
+
 function startExpressionReel() {
+  stopMumbleMode({ silent: true });
   if (reelTimer) {
     stopReel();
     avatar.setMood("neutral");
@@ -1755,6 +1839,7 @@ function startExpressionReel() {
 }
 
 function startExpressiveTalkDemo() {
+  stopMumbleMode({ silent: true });
   stopReel();
   speech.cancelSpeech();
   const isFi = (speech.lang || "fi-FI").toLowerCase().startsWith("fi");
@@ -1785,6 +1870,10 @@ document.querySelectorAll(".pill[data-demo]").forEach((btn) => {
       toggleFaceMirror();
       return;
     }
+    if (demo === "mumble") {
+      toggleMumbleMode();
+      return;
+    }
     if (visionActive) stopFaceMirror();
     if (demo === "talk") {
       startExpressiveTalkDemo();
@@ -1793,11 +1882,13 @@ document.querySelectorAll(".pill[data-demo]").forEach((btn) => {
     } else if (demo === "blink") {
       avatar.triggerBlink();
     } else if (demo === "yawn") {
+      stopMumbleMode({ silent: true });
       stopReel();
       avatar.triggerYawn();
       highlightMoodPill("neutral");
       statusLabel.textContent = "🥱 Yawning...";
-    } else if (["cough", "whistle", "sneeze", "throatClear", "sigh", "gasp", "eyeRoll", "nodYes", "shakeNo", "scare", "tongueOut"].includes(demo)) {
+    } else if (["cough", "whistle", "sneeze", "throatClear", "sigh", "gasp", "eyeRoll", "nodYes", "shakeNo", "scare", "rage", "doom", "manic", "meltdown", "tongueOut"].includes(demo)) {
+      stopMumbleMode({ silent: true });
       stopReel();
       avatar.triggerGesture(demo, { withSound: true });
       highlightMoodPill("neutral");
@@ -1847,6 +1938,7 @@ function syncVisionUI(active) {
 async function startFaceMirror() {
   if (visionBusy || visionActive) return;
   visionBusy = true;
+  stopMumbleMode({ silent: true });
   stopReel();
   speech.cancelSpeech();
 
@@ -1933,8 +2025,16 @@ btnVisionMirror?.addEventListener("click", () => {
 async function boot() {
   buildAppearanceSliders();
   applyLanguage("fi-FI");
+  let isStaticMode = false;
+  let neuralAvailable = true;
   try {
-    const cfg = await fetch("/api/config").then((r) => r.json());
+    const resp = await fetch("/api/config");
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const cfg = await resp.json();
+    isStaticMode = Boolean(cfg.staticMode);
+    if (typeof cfg.neuralTtsAvailable === "boolean") {
+      neuralAvailable = cfg.neuralTtsAvailable;
+    }
     if (cfg.defaultStrataUrl) {
       inputStrataUrl.value = cfg.defaultStrataUrl;
       strata.baseUrl = cfg.defaultStrataUrl;
@@ -1947,11 +2047,42 @@ async function boot() {
         chkTts.disabled = true;
       }
     }
-  } catch (_) {}
+  } catch (_) {
+    isStaticMode = true;
+    const chkTts = document.getElementById("chk-local-audio-tts");
+    speech.useLocalAudioTts = false;
+    if (chkTts) {
+      chkTts.checked = false;
+      chkTts.disabled = true;
+    }
+  }
+
+  if (!neuralAvailable) {
+    speech.useNeuralTts = false;
+    if (chkNeuralTts) {
+      chkNeuralTts.checked = false;
+      chkNeuralTts.disabled = true;
+    }
+    if (valNeuralStatus) valNeuralStatus.textContent = "Browser TTS";
+  } else {
+    applyNeuralTts();
+  }
+
+  if (isStaticMode) {
+    strata.useProxy = false;
+    if (chkUseProxy) chkUseProxy.checked = false;
+  }
 
   await loadPreset("feminine");
   populateVoices();
-  connectStrata();
+
+  if (isStaticMode) {
+    strataOnline = false;
+    strataDot.className = "status-dot offline";
+    statusLabel.textContent = "Ready · Browser voice & Mumble Mode active";
+  } else {
+    connectStrata();
+  }
 }
 
 boot();

@@ -279,7 +279,7 @@ export function alignVisemes(samples, sampleRate, text, lang = "fi") {
       const mean = sum / Math.max(1, unitEnd[u] - unitStart[u]);
       strength = 0.6 + 0.3 * Math.min(1, Math.max(0, (mean + 26) / 18)); // louder vowels open wider
     } else if (unit.viseme === "viseme_PP") {
-      strength = 1.5; // overdriven so the lips still reach full closure through morph smoothing
+      strength = 1.4; // overdriven so the lips still reach full closure through morph smoothing
     } else if (unit.viseme === "viseme_FF") {
       strength = 0.85;
     }

@@ -117,7 +117,7 @@ export function installSoftboxShadows() {
 }
 
 /** shadow.radius for a directional light whose source subtends `angularTan` (tan of its angular radius). */
-export function softboxShadowRadius(light, angularTan = 0.16) {
+export function softboxShadowRadius(light, angularTan = 0.12) {
   const cam = light.shadow.camera;
   return (angularTan * (cam.far - cam.near)) / (cam.right - cam.left);
 }
@@ -186,14 +186,15 @@ export class StudioScenePass extends Pass {
  * The buffer passed as readBuffer must carry a depthTexture.
  */
 export class SceneDepthAOPass extends GTAOPass {
-  constructor(scene, camera, { resolutionScale = 0.5, intensity = 1.0, radius = 0.055, samples = 8 } = {}) {
+  constructor(scene, camera, { resolutionScale = 0.5, intensity = 0.38, radius = 0.024, samples = 12 } = {}) {
     super(scene, camera, 256, 256);
     this.resolutionScale = resolutionScale;
     this.blendIntensity = intensity;
     this._sceneDepth = null;
-    // radius is in metres: ~5.5 cm reaches from the hair curtain to the neck and across the eye sockets
-    this.updateGtaoMaterial({ radius, distanceExponent: 1.0, thickness: 1.5, scale: 1.6, samples, screenSpaceRadius: false });
-    this.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
+    // Tight local contact occlusion (~2.4 cm): grounds nostrils, eyelids, hair roots & collar
+    // without casting muddy grey halos across sunlit cheeks, forehead or jaw contours.
+    this.updateGtaoMaterial({ radius, distanceExponent: 1.4, thickness: 0.85, scale: 1.05, samples, screenSpaceRadius: false });
+    this.updatePdMaterial({ lumaPhi: 10, depthPhi: 3.5, normalPhi: 4.0, radius: 4, rings: 2, samples: 8 });
   }
 
   setSize(width, height) {

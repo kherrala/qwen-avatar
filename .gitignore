@@ -12,3 +12,7 @@ __pycache__/
 # IDE / OS
 .idea/
 .DS_Store
+
+# Static deploy output & local tooling cache
+dist/
+.pruner/

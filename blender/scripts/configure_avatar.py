@@ -86,7 +86,8 @@ def configure_avatar(
     if blush is None:
         blush = 0.24 * (1.0 - 0.85 * masc_w)
     if lip_tint is None:
-        lip_tint = 0.34 * (1.0 - 0.92 * masc_w)
+        # Male lips keep some natural colour (at 0.92 they vanished into the surrounding skin)
+        lip_tint = 0.34 * (1.0 - 0.72 * masc_w)
 
     # 1. Apply craniofacial appearance morphs
     set_shape_weights({
