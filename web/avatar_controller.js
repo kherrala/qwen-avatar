@@ -293,6 +293,10 @@ export class AvatarController {
       v4: new THREE.Vector3(),
       v5: new THREE.Vector3(),
       v6: new THREE.Vector3(),
+      m1: new THREE.Matrix4(),
+      m2: new THREE.Matrix4(),
+      m3: new THREE.Matrix4(),
+      m4: new THREE.Matrix4(),
       whiteCol: new THREE.Color(0xffffff),
       targets: Object.create(null),
       visemeAccum: Object.create(null),
@@ -473,6 +477,13 @@ export class AvatarController {
     this._hairChainNodes = Array.from({ length: HAIR_GUIDE_COUNT * 3 }, () => new THREE.Vector3());
     this.hairPhysics = {
       headRestInv: null,
+      headRestLocalInv: new THREE.Matrix4(),
+      neckRestLocal: new THREE.Matrix4(),
+      chestRestLocal: new THREE.Matrix4(),
+      headToNeck: new THREE.Matrix4(),
+      neckToHead: new THREE.Matrix4(),
+      headToBody: new THREE.Matrix4(),
+      bodyToHead: new THREE.Matrix4(),
       qPrev: new THREE.Quaternion(),
       guides: this._hairGuideSpecs.map((_, k) => ({
         pos: [this._hairChainNodes[k * 3], this._hairChainNodes[k * 3 + 1], this._hairChainNodes[k * 3 + 2]],
@@ -1614,6 +1625,10 @@ export class AvatarController {
     this.earSSSUniforms = [];
     this.hairPhysicsUniforms = [];
     this.hairPhysics.headRestInv = null;
+    this.hairPhysics.headToNeck.identity();
+    this.hairPhysics.neckToHead.identity();
+    this.hairPhysics.headToBody.identity();
+    this.hairPhysics.bodyToHead.identity();
     this.hairPhysics.initialized = false;
     for (const guide of this.hairPhysics.guides) {
       for (let i = 0; i < 3; i++) {
@@ -1769,10 +1784,14 @@ export class AvatarController {
                   uHairLength: { value: this.hairShape.length },
                   uHairWave:   { value: this.hairShape.wave },
                   uHeadPitch:  { value: 0.0 },
+                  uHeadToNeck: { value: this.hairPhysics.headToNeck },
+                  uNeckToHead: { value: this.hairPhysics.neckToHead },
+                  uHeadToBody: { value: this.hairPhysics.headToBody },
+                  uBodyToHead: { value: this.hairPhysics.bodyToHead },
                   uHairChain:  { value: this._hairChainNodes },
                 };
                 this.hairPhysicsUniforms.push(hairU);
-                hm.customProgramCacheKey = () => "avatar_hair_physics_v14";
+                hm.customProgramCacheKey = () => "avatar_hair_physics_v15";
                 hm.onBeforeCompile = (shader) => {
                   Object.assign(shader.uniforms, hairU);
                   shader.vertexShader = shader.vertexShader
@@ -1785,6 +1804,10 @@ export class AvatarController {
                        uniform float uHairLength;
                        uniform float uHairWave;
                        uniform float uHeadPitch;
+                       uniform mat4 uHeadToNeck;
+                       uniform mat4 uNeckToHead;
+                       uniform mat4 uHeadToBody;
+                       uniform mat4 uBodyToHead;
                        uniform vec3 uHairChain[${HAIR_GUIDE_COUNT * 3}];
                        #ifndef USE_UV1
                          attribute vec2 uv1;
@@ -1848,18 +1871,30 @@ export class AvatarController {
                          disp.x += (sin(waveT) * 0.0014 + sin(waveT * 1.7 + 1.1) * 0.0005) * flex;
                          disp.z += (cos(waveT * 0.85) * 0.0010) * flex;
 
-                         // KEY LAW: Project out ANY inward radial motion on the uphill side of a tilt!
-                         // Uphill hair glides tangentially around the scalp/head; downhill hair drapes freely outward!
-                         vec3 headAxis = vec3(0.0, clamp(origPos.y, -0.09, 0.045), -0.0115);
+                         // KEY LAW: Project out ANY inward radial motion on the uphill side of a tilt or nod!
+                         // Uphill hair glides tangentially around the scalp/neck; posterior back-hair NEVER
+                         // swings forward through the spine/throat when the head nods down!
+                         float backHairMask = smoothstep(0.008, -0.032, origPos.z);
+                         vec3 headAxis = vec3(0.0, clamp(origPos.y, -0.19, 0.045), mix(-0.0115, -0.020, smoothstep(-0.03, -0.12, origPos.y)));
                          vec3 radOut = origPos - headAxis;
                          float radLen = length(radOut);
                          if (radLen > 1e-4) {
                            radOut /= radLen;
                            float inward = dot(disp, radOut);
                            if (inward < 0.0) {
-                             float blockW = smoothstep(-0.125, -0.015, origPos.y);
+                             float blockW = max(smoothstep(-0.145, -0.020, origPos.y), backHairMask);
                              disp -= radOut * (inward * blockW);
                            }
+                         }
+                         // Posterior nape/back strands must never creep forward (+Z) into the neck when nodding down;
+                         // instead redirect a gentle portion downward/laterally over the upper back & shoulders!
+                         if (disp.z > 0.0 && backHairMask > 0.001) {
+                           float blockedFwd = disp.z * backHairMask;
+                           disp.z -= blockedFwd;
+                           float backSide = origPos.x >= 0.0 ? 1.0 : -1.0;
+                           float latBias = smoothstep(0.012, 0.065, abs(origPos.x));
+                           disp.x += backSide * blockedFwd * 0.16 * latBias;
+                           disp.y -= blockedFwd * 0.12;
                          }
 
                          // When head nods forward (disp.z > 0), part side strands gently around cheeks without splaying sideways!
@@ -1926,63 +1961,129 @@ export class AvatarController {
                            }
                          }
                        }
-                       // (d) Smooth Pitch-Compensated Neck, Collarbone, Shoulders & Upper Chest Collision!
+                       // (d) Exact Dual-Space Neck (Neck-bone) & Chest/Shoulders (Chest-bone) Anti-Tunneling Collision!
+                       //     Uses live exact bone transforms (full pitch + yaw + roll + exact pivots, ZERO sign flip!)
+                       //     and enforces a posterior half-space invariant so back-hair can NEVER fold through the
+                       //     throat or protrude onto the front of the neck during deep nods!
                        {
-                         float bodyW = smoothstep(-0.022, -0.058, nextPos.y);
-                         if (bodyW > 0.001) {
-                           vec3 neckPivot = vec3(0.0, -0.084, -0.008);
-                           float ang = -uHeadPitch;
-                           float ca = cos(ang);
-                           float sa = sin(ang);
-                           vec3 rP = nextPos - neckPivot;
-                           vec3 bodyP = neckPivot + vec3(rP.x, rP.y * ca - rP.z * sa, rP.y * sa + rP.z * ca);
+                         float lowerHairW = smoothstep(-0.018, -0.052, min(nextPos.y, origPos.y));
+                         if (lowerHairW > 0.001) {
+                           float isPosterior = smoothstep(0.004, -0.028, origPos.z);
+                           float isCentralBack = smoothstep(0.068, 0.024, abs(origPos.x)) * isPosterior;
+
+                           // (d1) Exact Neck-Bone Space: Upright Neck & Anterior Throat Guard Cylinder
+                           vec3 neckP = (uHeadToNeck * vec4(nextPos, 1.0)).xyz;
+                           float neckW = smoothstep(-0.028, -0.056, neckP.y) * smoothstep(-0.195, -0.155, neckP.y);
+                           if (neckW > 0.001) {
+                             float nT = clamp((neckP.y - (-0.146)) / (-0.0825 - (-0.146)), 0.0, 1.0);
+                             vec2 neckC = vec2(0.0, mix(-0.024, -0.019, nT));
+                             vec2 neckR = vec2(mix(0.057, 0.049, nT), mix(0.061, 0.053, nT));
+
+                             // Posterior same-side invariant: if a back-hair vertex ever drifted past the neck
+                             // axis toward the throat, push it strictly BACKWARD (-Z) / laterally using rest azimuth!
+                             vec2 relOrigN = (origPos.xz - neckC) / neckR;
+                             float origRN = length(relOrigN);
+                             float targetRN = max(min(origRN, 1.04), 1.0);
+                             vec2 relN = (neckP.xz - neckC) / neckR;
+                             float curRN = length(relN);
+
+                             // Hard posterior barrier across the neck width so back-hair NEVER crosses into throat (+Z)
+                             if (isPosterior > 0.35 && abs(neckP.x) < neckR.x * 1.18) {
+                               float maxBackZ = neckC.y - neckR.y * mix(0.28, 0.96, isCentralBack);
+                               if (neckP.z > maxBackZ) {
+                                 neckP.z = mix(neckP.z, maxBackZ, neckW * isPosterior);
+                                 relN = (neckP.xz - neckC) / neckR;
+                                 curRN = length(relN);
+                               }
+                             }
+
+                             if (curRN < targetRN) {
+                               vec2 pushDir = curRN > 1e-4 ? (relN / curRN) : vec2(0.0, -1.0);
+                               // Never eject a posterior strand forward (+Z) out the front of the throat!
+                               if (isPosterior > 0.35 && pushDir.y > -0.15) {
+                                 vec2 safeDir = origRN > 1e-4 ? (relOrigN / origRN) : vec2(0.0, -1.0);
+                                 safeDir.y = min(safeDir.y, -0.25);
+                                 pushDir = normalize(mix(pushDir, normalize(safeDir), isPosterior));
+                               }
+                               vec2 pushedN = neckC + pushDir * neckR * targetRN;
+                               neckP.xz = mix(neckP.xz, pushedN, neckW);
+                             }
+                             vec3 resolvedNeck = (uNeckToHead * vec4(neckP, 1.0)).xyz;
+                             nextPos = mix(nextPos, resolvedNeck, lowerHairW);
+                           }
+
+                           // (d2) Exact Chest-Bone Space: Lower Throat, Collarbones, Upper Chest/Back & Shoulders
+                           vec3 bodyP = (uHeadToBody * vec4(nextPos, 1.0)).xyz;
                            vec3 bodyOrig = origPos;
 
-                           // 1) Upright Neck Cylinder (respects rest clearance!)
-                           float neckW = smoothstep(-0.036, -0.058, bodyP.y) * smoothstep(-0.160, -0.135, bodyP.y);
-                           if (neckW > 0.001) {
-                             vec2 neckC = vec2(0.0, -0.016);
-                             vec2 relN = bodyP.xz - neckC;
-                             float curRN = length(relN);
-                             float origRN = length(bodyOrig.xz - neckC);
-                             float minRN = min(origRN, mix(0.052, 0.058, smoothstep(-0.145, -0.055, bodyP.y)));
-                             if (curRN < minRN && curRN > 1e-4) {
-                               vec2 pushedN = neckC + (relN / curRN) * minRN;
-                               bodyP.xz = mix(bodyP.xz, pushedN, neckW);
+                           // 1) Lower-Neck / Jugular-Notch Guard Cylinder in Chest Space
+                           float bNeckW = smoothstep(-0.055, -0.088, bodyP.y) * smoothstep(-0.205, -0.165, bodyP.y);
+                           if (bNeckW > 0.001) {
+                             float bnT = clamp((bodyP.y - (-0.150)) / (-0.085 - (-0.150)), 0.0, 1.0);
+                             vec2 bNeckC = vec2(0.0, mix(-0.024, -0.019, bnT));
+                             vec2 bNeckR = vec2(mix(0.060, 0.050, bnT), mix(0.064, 0.054, bnT));
+                             vec2 relOrigB = (bodyOrig.xz - bNeckC) / bNeckR;
+                             float origRB = length(relOrigB);
+                             float targetRB = max(min(origRB, 1.04), 1.0);
+                             vec2 relB = (bodyP.xz - bNeckC) / bNeckR;
+                             float curRB = length(relB);
+
+                             if (isPosterior > 0.35 && abs(bodyP.x) < bNeckR.x * 1.22) {
+                               float maxBackBZ = bNeckC.y - bNeckR.y * mix(0.32, 0.98, isCentralBack);
+                               if (bodyP.z > maxBackBZ) {
+                                 bodyP.z = mix(bodyP.z, maxBackBZ, bNeckW * isPosterior);
+                                 relB = (bodyP.xz - bNeckC) / bNeckR;
+                                 curRB = length(relB);
+                               }
+                             }
+                             if (curRB < targetRB) {
+                               vec2 pushDirB = curRB > 1e-4 ? (relB / curRB) : vec2(0.0, -1.0);
+                               if (isPosterior > 0.35 && pushDirB.y > -0.15) {
+                                 vec2 safeDirB = origRB > 1e-4 ? (relOrigB / origRB) : vec2(0.0, -1.0);
+                                 safeDirB.y = min(safeDirB.y, -0.25);
+                                 pushDirB = normalize(mix(pushDirB, normalize(safeDirB), isPosterior));
+                               }
+                               vec2 pushedB = bNeckC + pushDirB * bNeckR * targetRB;
+                               bodyP.xz = mix(bodyP.xz, pushedB, bNeckW);
                              }
                            }
-                           // 2) Upper Chest / Clavicle Ellipsoid (respects rest clearance -> zero sideways collapse!)
-                           float chW = smoothstep(-0.082, -0.112, bodyP.y);
+
+                           // 2) Upper Chest / Clavicle / Upper-Back Ellipsoid (keeps back hair over the back, never inside chest!)
+                           float chW = smoothstep(-0.082, -0.116, bodyP.y);
                            if (chW > 0.001) {
-                             vec3 chC = vec3(0.0, -0.186, -0.004);
-                             vec3 chR = vec3(0.148, 0.070, 0.080);
+                             vec3 chC = vec3(0.0, -0.186, -0.008);
+                             vec3 chR = vec3(0.148, 0.072, 0.082);
                              float origDCh = length((bodyOrig - chC) / chR);
-                             float minDCh = min(origDCh, 1.0);
+                             float minDCh = mix(min(origDCh, 1.0), max(min(origDCh, 1.02), 1.0), isPosterior);
                              vec3 qCh = (bodyP - chC) / chR;
                              float dCh = length(qCh);
-                             if (dCh < minDCh && dCh > 1e-4) {
-                               vec3 pushedCh = chC + (qCh / dCh) * chR * minDCh;
+                             if (dCh < minDCh) {
+                               vec3 pushQ = dCh > 1e-4 ? (qCh / dCh) : vec3(0.0, 0.3, -1.0);
+                               if (isCentralBack > 0.25 && pushQ.z > -0.15) {
+                                 pushQ.z = mix(pushQ.z, -0.85, isCentralBack);
+                                 pushQ = normalize(pushQ);
+                               }
+                               vec3 pushedCh = chC + pushQ * chR * minDCh;
                                bodyP = mix(bodyP, pushedCh, chW);
                              }
                            }
-                           // 3) Smooth Left & Right Shoulder Capsules (respects rest clearance!)
-                           float shW = smoothstep(-0.090, -0.120, bodyP.y);
+
+                           // 3) Smooth Left & Right Shoulder Capsules (respects rest clearance -> zero outward wing flare!)
+                           float shW = smoothstep(-0.095, -0.130, bodyP.y);
                            if (shW > 0.001) {
-                             vec3 shC = vec3(bodyP.x >= 0.0 ? 0.106 : -0.106, -0.168, -0.010);
+                             vec3 shC = vec3(bodyP.x >= 0.0 ? 0.106 : -0.106, -0.172, -0.010);
                              vec3 relSh = bodyP - shC;
                              float curRSh = length(relSh);
                              float origRSh = length(bodyOrig - shC);
-                             float minRSh = min(origRSh, 0.060);
+                             float minRSh = min(origRSh, 0.056);
                              if (curRSh < minRSh && curRSh > 1e-4) {
                                vec3 pushedSh = shC + (relSh / curRSh) * minRSh;
                                bodyP = mix(bodyP, pushedSh, shW);
                              }
                            }
 
-                           // Rotate collision-resolved point back into Head-local space (+uHeadPitch)
-                           vec3 bRel = bodyP - neckPivot;
-                           vec3 resolved = neckPivot + vec3(bRel.x, bRel.y * ca + bRel.z * sa, -bRel.y * sa + bRel.z * ca);
-                           nextPos = mix(nextPos, resolved, bodyW);
+                           vec3 resolvedBody = (uBodyToHead * vec4(bodyP, 1.0)).xyz;
+                           nextPos = mix(nextPos, resolvedBody, lowerHairW);
                          }
                        }
                        transformed = nextPos;
@@ -3005,12 +3106,28 @@ export class AvatarController {
       }
     });
 
-    // Capture rest Head world quaternion for exact gravity-pendulum & rotational inertia hair physics!
+    // Capture rest Head/Neck/Chest transforms for exact gravity-pendulum, rotational inertia & body collision!
     this.avatarRoot.updateMatrixWorld(true);
     if (this.bones.Head) {
       const qRest = new THREE.Quaternion();
       this.bones.Head.getWorldQuaternion(qRest);
       this.hairPhysics.headRestInv = qRest.clone().invert();
+      const rootInv = this.avatarRoot.matrixWorld.clone().invert();
+      this.hairPhysics.headRestLocalInv.copy(rootInv).multiply(this.bones.Head.matrixWorld).invert();
+      if (this.bones.Neck) {
+        this.hairPhysics.neckRestLocal.copy(rootInv).multiply(this.bones.Neck.matrixWorld);
+      } else {
+        this.hairPhysics.neckRestLocal.identity();
+      }
+      if (this.bones.Chest) {
+        this.hairPhysics.chestRestLocal.copy(rootInv).multiply(this.bones.Chest.matrixWorld);
+      } else {
+        this.hairPhysics.chestRestLocal.identity();
+      }
+      this.hairPhysics.headToNeck.identity();
+      this.hairPhysics.neckToHead.identity();
+      this.hairPhysics.headToBody.identity();
+      this.hairPhysics.bodyToHead.identity();
       this.hairPhysics.qPrev.identity();
       this.hairPhysics.initialized = true;
     }
@@ -4739,6 +4856,7 @@ export class AvatarController {
     if (isVision) {
       const vt = this.visionTracking;
       this.activeHeadYaw = vt.headYaw;
+      this.activeHeadPitch = vt.headPitch;
       setBoneEuler("Neck", vt.headPitch * 0.40, vt.headYaw * 0.44, vt.headRoll * 0.38);
       setBoneEuler("Head", vt.headPitch * 0.60, vt.headYaw * 0.56, vt.headRoll * 0.62);
       setBoneEuler("Eye_L", vt.eyePitch, vt.eyeYaw, 0);
@@ -4902,11 +5020,40 @@ export class AvatarController {
     const hp = this.hairPhysics;
     if (!hp.initialized || !this.bones.Head || !hp.headRestInv || this.hairPhysicsUniforms.length === 0) return;
 
-    // Refresh Head world transform right after skeletal life update (zero-GC scratch math!)
+    // Refresh Head/Neck/Chest world transforms right after skeletal life update (zero-GC scratch math!)
+    if (this.bones.Chest) this.bones.Chest.updateWorldMatrix(true, false);
+    if (this.bones.Neck) this.bones.Neck.updateWorldMatrix(true, false);
     this.bones.Head.updateWorldMatrix(true, false);
     const tmp = this._tmp;
     const qWorld = tmp.q1;
     this.bones.Head.getWorldQuaternion(qWorld);
+
+    // Exact live Head->Neck and Head->Chest(Body) transforms in bind-pose mesh coordinates!
+    // M_headToRef = M_refRestLocal * inv(M_refWorld) * M_headWorld * inv(M_headRestLocal)
+    if (this.bones.Neck) {
+      tmp.m1.copy(this.bones.Neck.matrixWorld).invert();
+      hp.headToNeck
+        .copy(hp.neckRestLocal)
+        .multiply(tmp.m1)
+        .multiply(this.bones.Head.matrixWorld)
+        .multiply(hp.headRestLocalInv);
+      hp.neckToHead.copy(hp.headToNeck).invert();
+    } else {
+      hp.headToNeck.identity();
+      hp.neckToHead.identity();
+    }
+    if (this.bones.Chest) {
+      tmp.m2.copy(this.bones.Chest.matrixWorld).invert();
+      hp.headToBody
+        .copy(hp.chestRestLocal)
+        .multiply(tmp.m2)
+        .multiply(this.bones.Head.matrixWorld)
+        .multiply(hp.headRestLocalInv);
+      hp.bodyToHead.copy(hp.headToBody).invert();
+    } else {
+      hp.headToBody.identity();
+      hp.bodyToHead.identity();
+    }
 
     // Rotation delta of Head relative to bind/rest pose in world Y-up space
     const qDelta = tmp.q2.copy(qWorld).multiply(hp.headRestInv);
