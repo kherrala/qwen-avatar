@@ -221,7 +221,11 @@ if (window.speechSynthesis) {
 // ---------------------------------------------------------------------------
 // Load Avatar GLB Preset
 // ---------------------------------------------------------------------------
-async function loadPreset(preset) {
+async function loadPreset(preset, { restoreSaved = true } = {}) {
+  // Persist the avatar we're leaving so Fem and Masc each remember their own look!
+  if (avatarPersistenceReady && preset !== activePreset) {
+    saveAvatarStateNow();
+  }
   activePreset = preset;
   speech.gender = preset;
   btnPresetFem.classList.toggle("active", preset === "feminine");
@@ -258,19 +262,30 @@ async function loadPreset(preset) {
         loadingText.textContent = `Loading 3D avatar (${pct}%)...`;
       }
     });
-    // Sync studio sliders cleanly with the loaded preset's native morphs (avatar_masculine.glb has full cohesive masculine sculpt built in!)
-    if (preset === "masculine") {
+    const saved = restoreSaved ? readSavedAvatarState() : null;
+    const savedDna = saved?.presets?.[preset];
+    if (savedDna && typeof savedDna === "object") {
+      avatar.applyCharacterDNA(savedDna, { animated: false });
+      syncMakeupUI(avatar.makeup);
+      syncAllStudioUI(false);
+    } else if (preset === "masculine") {
+      // Sync studio sliders cleanly with the loaded preset's native morphs (avatar_masculine.glb has full cohesive masculine sculpt built in!)
       syncAllStudioUI(false);
     }
     console.log("Avatar loaded:", info);
-    // Match TTS voice & pitch gently to preset
+    // Match TTS voice & pitch gently to preset (or restore user's saved voice tuning for this preset!)
     const best = speech.pickBestVoice(preset === "feminine");
     if (best) {
       selectVoice.value = best.voiceURI;
       speech.voiceURI = best.voiceURI;
     }
-    const targetPitch = preset === "feminine" ? 1.06 : 0.76;
-    const targetRate  = preset === "feminine" ? 1.02 : 0.92;
+    const savedVoice = saved?.voiceByPreset?.[preset];
+    const targetPitch = (savedVoice && Number.isFinite(savedVoice.pitch))
+      ? savedVoice.pitch
+      : (preset === "feminine" ? 1.06 : 0.76);
+    const targetRate = (savedVoice && Number.isFinite(savedVoice.rate))
+      ? savedVoice.rate
+      : (preset === "feminine" ? 1.02 : 0.92);
     sliderPitch.value = String(targetPitch);
     valPitch.textContent = targetPitch.toFixed(2);
     speech.pitch = targetPitch;
@@ -278,6 +293,7 @@ async function loadPreset(preset) {
     valRate.textContent = targetRate.toFixed(2);
     speech.rate = targetRate;
     if (typeof syncMumbleButtonUI === "function") syncMumbleButtonUI();
+    if (avatarPersistenceReady) scheduleSaveAvatarState();
   } catch (err) {
     loadingText.textContent = `Failed to load avatar: ${err.message}`;
     return;
@@ -840,6 +856,7 @@ function undoLook() {
   syncAllStudioUI(true);
   showLookToast("↩ Restored Previous Look");
   statusLabel.textContent = "↩ Restored previous look";
+  scheduleSaveAvatarState();
 }
 if (btnUndoLook) btnUndoLook.addEventListener("click", undoLook);
 
@@ -1457,6 +1474,7 @@ function randomizeCharacter() {
   const summary = `🎲 ${tags.join(" · ")}`;
   showLookToast(summary);
   statusLabel.textContent = summary;
+  scheduleSaveAvatarState();
 }
 
 const btnRandomizeTop = document.getElementById("btn-randomize-top");
@@ -1504,7 +1522,7 @@ if (btnImportDNA) {
     try {
       const dna = JSON.parse(raw);
       if (dna.basePreset && dna.basePreset !== activePreset) {
-        await loadPreset(dna.basePreset);
+        await loadPreset(dna.basePreset, { restoreSaved: false });
       }
       pushLookHistory();
       avatar.applyCharacterDNA(dna, { animated: true });
@@ -1512,6 +1530,7 @@ if (btnImportDNA) {
       syncAllStudioUI(true);
       showLookToast("📥 Character DNA Loaded");
       statusLabel.textContent = "📥 Character DNA loaded!";
+      scheduleSaveAvatarState();
     } catch (e) {
       statusLabel.textContent = `Invalid Character DNA JSON: ${e.message}`;
     }
@@ -2045,11 +2064,281 @@ btnVisionMirror?.addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Persistent Browser Storage + Shareable URL Hash (#avatar=...)
+// ---------------------------------------------------------------------------
+const AVATAR_STORAGE_KEY = "qwen_avatar_state_v1";
+let avatarPersistenceReady = false;
+let saveStateTimer = null;
+let lastWrittenHash = "";
+
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function compactDNAForUrl(dna) {
+  if (!dna || typeof dna !== "object") return null;
+  const morphs = {};
+  if (dna.morphs) {
+    for (const [k, v] of Object.entries(dna.morphs)) {
+      const rv = round2(v);
+      if (Math.abs(rv) >= 0.01) morphs[k] = rv;
+    }
+  }
+  const hairShape = dna.hairShape
+    ? { volume: round2(dna.hairShape.volume), length: round2(dna.hairShape.length), wave: round2(dna.hairShape.wave) }
+    : undefined;
+  const makeup = dna.makeup ? { ...dna.makeup } : undefined;
+  if (makeup) {
+    for (const k of ["lipAmount", "blushAmount", "shadowAmount", "linerAmount", "mascaraAmount", "lashLength"]) {
+      if (k in makeup) makeup[k] = round2(makeup[k]);
+    }
+  }
+  const details = dna.details ? { ...dna.details } : undefined;
+  if (details) {
+    for (const k of ["freckles", "scarIntensity", "scarFreshness", "tattooOpacity", "cyberGlow"]) {
+      if (k in details) details[k] = round2(details[k]);
+    }
+  }
+  const eyes = dna.eyes ? { ...dna.eyes, cyberOptics: round2(dna.eyes.cyberOptics) } : undefined;
+  return {
+    hairStyle: dna.hairStyle,
+    hairColor: dna.hairColor,
+    hairShape,
+    beardStyle: dna.beardStyle,
+    skinTone: dna.skinTone,
+    eyes,
+    makeup,
+    details,
+    morphs,
+  };
+}
+
+function toBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(b64u) {
+  const pad = b64u.length % 4 ? "=".repeat(4 - (b64u.length % 4)) : "";
+  const bin = atob(b64u.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function buildShareToken(payload) {
+  const compact = {
+    p: payload.activePreset === "masculine" ? "m" : "f",
+    d: compactDNAForUrl(payload.presets?.[payload.activePreset]),
+  };
+  if (payload.lighting && payload.lighting !== "rembrandt") compact.l = payload.lighting;
+  if (typeof payload.skinSSS === "number" && Math.abs(payload.skinSSS - 0.82) >= 0.01) compact.ss = round2(payload.skinSSS);
+  if (typeof payload.skinDetail === "number" && Math.abs(payload.skinDetail - 1.0) >= 0.01) compact.sd = round2(payload.skinDetail);
+  if (payload.lang && payload.lang !== "fi-FI") compact.lg = payload.lang;
+  const v = payload.voiceByPreset?.[payload.activePreset];
+  if (v && Number.isFinite(v.rate) && Number.isFinite(v.pitch)) {
+    compact.v = [round2(v.rate), round2(v.pitch)];
+  }
+  return toBase64Url(JSON.stringify(compact));
+}
+
+function readSharedAvatarFromUrl() {
+  try {
+    let token = "";
+    const hash = window.location.hash || "";
+    const mHash = hash.match(/(?:^#|&)avatar=([A-Za-z0-9_-]+)/);
+    if (mHash) {
+      token = mHash[1];
+    } else {
+      const qs = new URLSearchParams(window.location.search);
+      token = qs.get("avatar") || "";
+    }
+    if (!token) return null;
+    const raw = JSON.parse(fromBase64Url(token));
+    if (!raw || typeof raw !== "object" || !raw.d) return null;
+    const preset = raw.p === "m" ? "masculine" : "feminine";
+    const dna = { version: 1, basePreset: preset, ...raw.d };
+    const voice = Array.isArray(raw.v) && raw.v.length >= 2
+      ? { rate: Number(raw.v[0]), pitch: Number(raw.v[1]) }
+      : null;
+    return {
+      activePreset: preset,
+      dna,
+      lighting: typeof raw.l === "string" ? raw.l : null,
+      skinSSS: typeof raw.ss === "number" ? raw.ss : null,
+      skinDetail: typeof raw.sd === "number" ? raw.sd : null,
+      lang: typeof raw.lg === "string" ? raw.lg : null,
+      voice,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function syncUrlWithPayload(payload) {
+  try {
+    const token = buildShareToken(payload);
+    const nextHash = `#avatar=${token}`;
+    if (window.location.hash !== nextHash) {
+      lastWrittenHash = nextHash;
+      const base = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, "", `${base}${nextHash}`);
+    }
+  } catch (_) {
+    // Ignore restricted history API contexts gracefully
+  }
+}
+
+function readSavedAvatarState() {
+  try {
+    const raw = window.localStorage.getItem(AVATAR_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveAvatarStateNow() {
+  if (!avatarPersistenceReady) return;
+  try {
+    const prev = readSavedAvatarState() || {};
+    const presets = { ...(prev.presets || {}) };
+    presets[activePreset] = avatar.getCharacterDNA(activePreset);
+    const voiceByPreset = { ...(prev.voiceByPreset || {}) };
+    voiceByPreset[activePreset] = {
+      rate: Number(speech.rate) || 1.0,
+      pitch: Number(speech.pitch) || 1.0,
+    };
+    const payload = {
+      version: 1,
+      activePreset,
+      presets,
+      voiceByPreset,
+      lighting: avatar.activeLightingPreset || "rembrandt",
+      quality: avatar.renderQuality || "ultra",
+      skinSSS: sliderSkinSSS ? parseFloat(sliderSkinSSS.value) : 0.82,
+      skinDetail: sliderSkinDetail ? parseFloat(sliderSkinDetail.value) : 1.0,
+      lang: speech.lang || "fi-FI",
+    };
+    window.localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(payload));
+    syncUrlWithPayload(payload);
+  } catch (_) {
+    // Ignore private-mode / storage-quota errors gracefully
+  }
+}
+
+function scheduleSaveAvatarState() {
+  if (!avatarPersistenceReady) return;
+  if (saveStateTimer) clearTimeout(saveStateTimer);
+  saveStateTimer = setTimeout(() => {
+    saveStateTimer = null;
+    saveAvatarStateNow();
+  }, 180);
+}
+
+async function copyShareableAvatarLink() {
+  saveAvatarStateNow();
+  const shareUrl = window.location.href;
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showLookToast("🔗 Shareable avatar link copied!");
+    statusLabel.textContent = "🔗 Shareable avatar link copied to clipboard!";
+  } catch (_) {
+    window.prompt("Copy your shareable avatar link:", shareUrl);
+  }
+}
+
+document.getElementById("btn-share-look")?.addEventListener("click", copyShareableAvatarLink);
+document.getElementById("btn-share-look-studio")?.addEventListener("click", copyShareableAvatarLink);
+
+async function applySharedUrlState(shared) {
+  if (!shared) return;
+  if (shared.lang) applyLanguage(shared.lang);
+  if (shared.lighting) {
+    avatar.setLightingPreset(shared.lighting);
+    syncActiveGroup("[data-lighting]", "lighting", shared.lighting);
+  }
+  if (typeof shared.skinSSS === "number" && Number.isFinite(shared.skinSSS)) {
+    avatar.setSkinSSS(shared.skinSSS);
+    if (sliderSkinSSS) sliderSkinSSS.value = String(shared.skinSSS);
+    if (valSkinSSS) valSkinSSS.textContent = shared.skinSSS.toFixed(2);
+  }
+  if (typeof shared.skinDetail === "number" && Number.isFinite(shared.skinDetail)) {
+    avatar.setSkinDetail(shared.skinDetail);
+    if (sliderSkinDetail) sliderSkinDetail.value = String(shared.skinDetail);
+    if (valSkinDetail) valSkinDetail.textContent = shared.skinDetail.toFixed(2);
+  }
+  if (shared.activePreset !== activePreset || !avatar.avatarRoot) {
+    await loadPreset(shared.activePreset, { restoreSaved: false });
+  }
+  avatar.applyCharacterDNA(shared.dna, { animated: false });
+  syncMakeupUI(avatar.makeup);
+  syncAllStudioUI(false);
+  if (shared.voice) {
+    if (Number.isFinite(shared.voice.pitch)) {
+      sliderPitch.value = String(shared.voice.pitch);
+      valPitch.textContent = shared.voice.pitch.toFixed(2);
+      speech.pitch = shared.voice.pitch;
+    }
+    if (Number.isFinite(shared.voice.rate)) {
+      sliderRate.value = String(shared.voice.rate);
+      valRate.textContent = shared.voice.rate.toFixed(2);
+      speech.rate = shared.voice.rate;
+    }
+  }
+}
+
+window.addEventListener("hashchange", async () => {
+  if (window.location.hash === lastWrittenHash) return;
+  const shared = readSharedAvatarFromUrl();
+  if (!shared) return;
+  await applySharedUrlState(shared);
+  saveAvatarStateNow();
+  showLookToast("🔗 Loaded shared avatar!");
+});
+
+for (const evName of ["click", "input", "change"]) {
+  settingsDrawer?.addEventListener(evName, scheduleSaveAvatarState);
+}
+leftSidebar?.addEventListener("click", scheduleSaveAvatarState);
+window.addEventListener("pagehide", saveAvatarStateNow);
+window.addEventListener("beforeunload", saveAvatarStateNow);
+
+// ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 async function boot() {
   buildAppearanceSliders();
-  applyLanguage("fi-FI");
+  const shared = readSharedAvatarFromUrl();
+  const saved = readSavedAvatarState();
+  applyLanguage(shared?.lang || saved?.lang || "fi-FI");
+
+  const initLighting = shared?.lighting || saved?.lighting;
+  if (initLighting) {
+    avatar.setLightingPreset(initLighting);
+    syncActiveGroup("[data-lighting]", "lighting", initLighting);
+  }
+  if (saved?.quality) {
+    avatar.setRenderQuality(saved.quality);
+    syncActiveGroup("[data-quality]", "quality", saved.quality);
+  }
+  const initSSS = shared?.skinSSS ?? saved?.skinSSS;
+  if (typeof initSSS === "number" && Number.isFinite(initSSS)) {
+    avatar.setSkinSSS(initSSS);
+    if (sliderSkinSSS) sliderSkinSSS.value = String(initSSS);
+    if (valSkinSSS) valSkinSSS.textContent = initSSS.toFixed(2);
+  }
+  const initDetail = shared?.skinDetail ?? saved?.skinDetail;
+  if (typeof initDetail === "number" && Number.isFinite(initDetail)) {
+    avatar.setSkinDetail(initDetail);
+    if (sliderSkinDetail) sliderSkinDetail.value = String(initDetail);
+    if (valSkinDetail) valSkinDetail.textContent = initDetail.toFixed(2);
+  }
+
   let isStaticMode = false;
   let neuralAvailable = true;
   try {
@@ -2098,8 +2387,19 @@ async function boot() {
     if (chkUseProxy) chkUseProxy.checked = false;
   }
 
-  await loadPreset("feminine");
-  populateVoices();
+  if (shared) {
+    await applySharedUrlState(shared);
+    populateVoices();
+    avatarPersistenceReady = true;
+    saveAvatarStateNow();
+    showLookToast("🔗 Loaded shared avatar!");
+  } else {
+    const initialPreset = saved?.activePreset === "masculine" ? "masculine" : "feminine";
+    await loadPreset(initialPreset, { restoreSaved: true });
+    populateVoices();
+    avatarPersistenceReady = true;
+    if (saved) syncUrlWithPayload(saved);
+  }
 
   if (isStaticMode) {
     strataOnline = false;
