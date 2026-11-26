@@ -1,5 +1,5 @@
 import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo31";
-import { SpeechEngine } from "./speech_engine.js?v=cues1";
+import { SpeechEngine } from "./speech_engine.js?v=cues2";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural1";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE } from "./strata_client.js?v=cues3";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision4";

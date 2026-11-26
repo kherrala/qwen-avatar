@@ -108,20 +108,37 @@ class AvatarProxyHandler(BaseHTTPRequestHandler):
             else:
                 voice = "Samantha"
 
+            # macOS ships only a female Finnish voice (Satu); shift formants + pitch cleanly into a deep
+            # masculine baritone via ffmpeg whenever Finnish masculine TTS is requested!
+            need_masc_fi_shift = lang.startswith("fi") and gender == "masculine"
+            ffmpeg_bin = shutil.which("ffmpeg") or ("/opt/homebrew/bin/ffmpeg" if os.path.isfile("/opt/homebrew/bin/ffmpeg") else None)
+
             wpm = str(int(max(115, min(260, round(182 * rate)))))
             with tempfile.TemporaryDirectory() as tmpdir:
                 wav_path = os.path.join(tmpdir, "out.wav")
-                # Direct native WAV synthesis via macOS say (~0.35s, skips ffmpeg subprocess overhead!)
+                raw_wav = os.path.join(tmpdir, "raw.wav") if (need_masc_fi_shift and ffmpeg_bin) else wav_path
+                # Direct native WAV synthesis via macOS say (~0.35s, skips ffmpeg subprocess overhead when not needed!)
                 res_wav = subprocess.run(
-                    ["/usr/bin/say", "-v", voice, "-r", wpm, "--file-format=WAVE", "--data-format=LEI16@22050", "-o", wav_path, text],
+                    ["/usr/bin/say", "-v", voice, "-r", wpm, "--file-format=WAVE", "--data-format=LEI16@22050", "-o", raw_wav, text],
                     timeout=20,
                     stderr=subprocess.DEVNULL,
                 )
-                if res_wav.returncode != 0 or not os.path.isfile(wav_path) or os.path.getsize(wav_path) < 64:
+                if res_wav.returncode != 0 or not os.path.isfile(raw_wav) or os.path.getsize(raw_wav) < 64:
                     aiff_path = os.path.join(tmpdir, "out.aiff")
                     subprocess.run(["/usr/bin/say", "-v", voice, "-r", wpm, "-o", aiff_path, text], check=True, timeout=20)
                     subprocess.run(
-                        ["ffmpeg", "-y", "-loglevel", "error", "-i", aiff_path, "-ar", "22050", "-ac", "1", wav_path],
+                        [ffmpeg_bin or "ffmpeg", "-y", "-loglevel", "error", "-i", aiff_path, "-ar", "22050", "-ac", "1", raw_wav],
+                        check=True,
+                        timeout=15,
+                    )
+                if need_masc_fi_shift and ffmpeg_bin and raw_wav != wav_path:
+                    # Formant + pitch baritone conversion (~0.76x vocal-tract scale, tempo restored via atempo)
+                    subprocess.run(
+                        [
+                            ffmpeg_bin, "-y", "-loglevel", "error", "-i", raw_wav,
+                            "-af", "asetrate=22050*0.76,aresample=22050,atempo=1.315,equalizer=f=130:t=q:w=1.2:g=3.5",
+                            "-ar", "22050", "-ac", "1", wav_path,
+                        ],
                         check=True,
                         timeout=15,
                     )

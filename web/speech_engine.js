@@ -154,6 +154,14 @@ export class SpeechEngine {
 
   setLanguage(lang) {
     this.lang = lang || "en-US";
+    // Clear stale voiceURI if it belongs to a different language so pickBestVoice selects the right gender/lang voice
+    if (this.voiceURI) {
+      const curV = this.getVoices().find((v) => v.voiceURI === this.voiceURI);
+      const wantPrefix = this.lang.split("-")[0].toLowerCase();
+      if (curV && !curV.lang.toLowerCase().startsWith(wantPrefix)) {
+        this.voiceURI = "";
+      }
+    }
     if (this.recognition) {
       this.recognition.lang = this.lang;
       if (this.isListening) {
@@ -175,6 +183,18 @@ export class SpeechEngine {
     return window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
   }
 
+  _isKnownMaleVoice(voice) {
+    if (!voice) return false;
+    const n = `${voice.name || ""} ${voice.voiceURI || ""}`.toLowerCase();
+    return /\b(harri|onni|mikko|ilmari|matti|pekka|daniel|alex|tom|aaron|guy|davis|david|mark|george|ryan|christopher|eric|andrew|brian|male|mies|standard-b|wavenet-b|neural2-b)\b/.test(n);
+  }
+
+  _isKnownFemaleVoice(voice) {
+    if (!voice) return false;
+    const n = `${voice.name || ""} ${voice.voiceURI || ""}`.toLowerCase();
+    return /\b(satu|noora|selma|aino|samantha|ava|allison|victoria|karen|aria|jenny|zira|susan|helena|female|nainen|standard-a|wavenet-a|neural2-a)\b/.test(n);
+  }
+
   pickBestVoice(preferFeminine = true) {
     const voices = this.getVoices();
     if (!voices.length) return null;
@@ -182,21 +202,38 @@ export class SpeechEngine {
     const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
     const pool = matching.length ? matching : voices;
 
-    // For Finnish, always prioritize the Satu voice (Premium / Enhanced / standard Satu)!
+    // For Finnish, pick a genuine male voice (Harri / Onni / Mikko) for masculine preset
+    // and Satu / Noora / Selma for feminine preset!
     if (langPrefix === "fi") {
-      const satuHints = ["satu (premium)", "satu (enhanced)", "satu", "suomi", "finnish"];
-      for (const h of satuHints) {
+      if (!preferFeminine) {
+        const mascFiHints = [
+          "harri (natural)", "harri", "onni", "mikko", "ilmari", "matti",
+          "fi-fi-harri", "standard-b", "wavenet-b", "male", "mies",
+        ];
+        for (const h of mascFiHints) {
+          const hit = pool.find((v) => v.name.toLowerCase().includes(h) || v.voiceURI.toLowerCase().includes(h));
+          if (hit) return hit;
+        }
+        for (const h of mascFiHints) {
+          const hit = voices.find((v) => v.lang.toLowerCase().startsWith("fi") && (v.name.toLowerCase().includes(h) || v.voiceURI.toLowerCase().includes(h)));
+          if (hit) return hit;
+        }
+        // Prefer any non-female Finnish voice if available before falling back to Satu (with baritone pitch shift)
+        const nonFem = pool.find((v) => !this._isKnownFemaleVoice(v));
+        if (nonFem) return nonFem;
+      }
+      const femFiHints = ["noora", "selma", "satu (premium)", "satu (enhanced)", "satu", "suomi", "finnish"];
+      for (const h of femFiHints) {
         const hit = pool.find((v) => v.name.toLowerCase().includes(h));
         if (hit) return hit;
       }
-      // Also search full voice list in case voice.lang differs slightly
       const anySatu = voices.find((v) => v.name.toLowerCase().includes("satu"));
       if (anySatu) return anySatu;
       return pool[0];
     }
 
     const femHints = ["samantha", "ava", "allison", "victoria", "karen", "aria", "jenny", "google us english", "female", "zira"];
-    const mascHints = ["alex", "daniel", "tom", "aaron", "guy", "davis", "male", "david", "google uk english male"];
+    const mascHints = ["daniel", "alex", "tom", "aaron", "guy", "davis", "ryan", "male", "david", "google uk english male"];
     const hints = preferFeminine ? femHints : mascHints;
 
     for (const h of hints) {
@@ -411,11 +448,21 @@ export class SpeechEngine {
     const utt = new SpeechSynthesisUtterance(sentence);
     utt.lang = this.lang;
     utt.rate = this.rate;
-    utt.pitch = this.pitch;
 
     const voices = this.getVoices();
     const chosen = voices.find((v) => v.voiceURI === this.voiceURI) || this.pickBestVoice(this.gender !== "masculine");
     if (chosen) utt.voice = chosen;
+
+    // When on the masculine preset and the OS only offers a female/single Finnish voice (e.g. macOS Satu),
+    // shift Web Speech pitch down into a resonant masculine baritone register!
+    let effPitch = this.pitch;
+    if (this.gender === "masculine" && chosen && !this._isKnownMaleVoice(chosen)) {
+      const isFiFallback = (this.lang || "").toLowerCase().startsWith("fi") || this._isKnownFemaleVoice(chosen);
+      if (isFiFallback) {
+        effPitch = Math.max(0.42, Math.min(0.66, this.pitch * 0.62));
+      }
+    }
+    utt.pitch = effPitch;
 
     let sawBoundary = false;
 
