@@ -645,6 +645,13 @@ def build_ears(col_avatar):
     ear_wy_c = 0.0110
     ear_wz_c = 0.0075
     tilt = math.radians(-14.0)
+    # Sample the actual reshaped cranial breadth right around the ear margin so ears seat flush!
+    _ek_v = np.array([0.00, 0.12, 0.22, 0.30, 0.38, 0.50, 0.64, 0.79, 0.90, 1.00])
+    _ek_z = np.array([ana.BUST_BOT_Z, ana.NECK_BASE_Z, -0.090, -0.072, -0.048, -0.014, 0.021, 0.066, 0.106, ana.HEAD_TOP_Z])
+    _ear_x_ref = float(abs(ana.evaluate_head_surface(
+        np.array([1.36]), np.array([np.interp(ear_wz_c + 0.018, _ek_z, _ek_v)])
+    )[0][0]))
+    _ear_x_base = max(0.0680, _ear_x_ref - 0.0022)
 
     for side_name, sx in [("Avatar_Ear_L", +1.0), ("Avatar_Ear_R", -1.0)]:
         nu, nv = 56, 28
@@ -685,8 +692,8 @@ def build_ears(col_avatar):
                 wy = ear_wy_c + ly_t
                 wz = ear_wz_c + lz_t
 
-                # Local cranial surface X at this (wy, wz) so ear hugs skull anatomy cleanly everywhere!
-                x_skull = 0.0680 - 0.0016 * ((wy - 0.010) / 0.015) + 0.0014 * ((wz - 0.008) / 0.025)
+                # Local cranial surface X at this (wy, wz) anchored to the actual reshaped skull breadth!
+                x_skull = _ear_x_base - 0.0016 * ((wy - 0.010) / 0.015) + 0.0014 * ((wz - 0.008) / 0.025)
 
                 # 1. Natural auriculocephalic angle (~23 deg): tucked flush anteriorly, ~11mm posterior flare,
                 #    tapering neatly inward at the earlobe & upper helix (zero jug-ear or sticking-out lobe!)
@@ -2238,20 +2245,18 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True, extr
                 crown_lift = 0.0052 * math.exp(-0.5 * ((phi / 0.65) ** 2)) * (0.5 + 0.5 * lay_t)
 
                 if phi < 1.52:
-                    rx_c = 0.077 + r_layer_off
-                    ry_c = (0.0845 if math.cos(th_cur) > 0 else 0.0965) + r_layer_off
-                    rz_c = 0.0855 + r_layer_off + crown_lift
-                    px = rx_c * math.sin(phi) * math.sin(th_cur)
-                    py = 0.011 - ry_c * math.sin(phi) * math.cos(th_cur)
-                    pz = 0.030 + rz_c * math.cos(phi)
+                    # Query the actual reshaped cranial surface so outer long/medium hair wraps the
+                    # true 360° reference skull & higher crown with ZERO bald-spot poke-through!
+                    pz_dome = 0.030 + (ana.HEAD_TOP_Z - 0.030) * math.cos(phi)
+                    p_s, out_n = head_surface_pt(th_cur, pz_dome, r_layer_off + crown_lift + 0.0045)
+                    px, py, pz = p_s.x, p_s.y, p_s.z
                 else:
                     hang = (phi - 1.52) * 0.086
-                    # Natural soft gravity drape with subtle graceful inward salon tip bevel (ZERO crossed splay!)
+                    # Drape straight down from the actual reshaped skull equator (z=0.030) with soft salon bevel
+                    p_eq_out, _ = head_surface_pt(th_cur, 0.030, r_layer_off + 0.0055)
                     s_curve = 0.0024 * math.sin(fs * 3.1) - 0.0032 * (fs ** 1.8)
-                    rx_c = 0.079 + r_layer_off + s_curve
-                    ry_c = (0.0855 if math.cos(th_cur) > 0 else 0.0975) + r_layer_off + 0.0012 * (fs ** 1.8)
-                    px = rx_c * math.sin(th_cur)
-                    py = 0.011 - ry_c * math.cos(th_cur)
+                    px = p_eq_out.x + math.sin(th_cur) * s_curve
+                    py = p_eq_out.y - math.cos(th_cur) * (0.0012 * (fs ** 1.8))
                     pz = 0.030 - hang
                     if pz < -0.108:
                         sh_t = min((-0.108 - pz) / 0.085, 1.0)
@@ -2374,7 +2379,7 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True, extr
             spine, normals = [], []
             # Root anchored cleanly along the crown part line (zero scalp strip gap above bangs!)
             th0 = part_th + float(rng.uniform(-0.07, 0.07)) + side * (0.04 + 0.28 * (s_loc ** 1.1))
-            z0  = 0.109 - 0.015 * s_loc + float(rng.uniform(-0.0025, 0.0025))
+            z0  = ana.LONG_HAIRLINE_TOP_Z - 0.015 * s_loc + float(rng.uniform(-0.0025, 0.0025))
             # Sweep gracefully across upper temple and drape cleanly beside outer cheekbones
             th1 = side * (0.94 + 0.42 * (s_loc ** 0.85))
             z1  = 0.022 - 0.095 * (s_loc ** 1.15) + float(rng.uniform(-0.005, 0.005))

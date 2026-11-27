@@ -626,26 +626,26 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
         + 0.0048 * neck_back_m
     )
     d[:, 0] += sx * (
-        0.0020 * temple_m
-        + 0.0014 * zyg_m
-        + 0.0012 * side_bridge
-        + 0.0018 * jaw_m
-        + 0.0014 * mand_cont
-        + 0.0018 * chin_broad
-        + 0.0028 * mouth_w_m
-        + 0.0018 * nose_m
-        + 0.0020 * ala_m
+        0.0008 * temple_m
+        + 0.0005 * zyg_m
+        + 0.0006 * jaw_m
+        + 0.0005 * mand_cont
+        + 0.0009 * chin_broad
+        + 0.0022 * mouth_w_m
+        + 0.0015 * nose_m
+        + 0.0018 * ala_m
         # Male neck column: kept inside the garment collar's own masculine expansion (8.5 / 4.5 / 5.5 mm)
-        + 0.0078 * neck_col * ana.smoothstep(0.012, 0.042, ax)
+        + 0.0072 * neck_col * ana.smoothstep(0.012, 0.042, ax)
         + 0.0065 * shoulder_m
     )
-    d[:, 0] -= sx * 0.0008 * hollow_m
+    # Lean, sculpted lateral cheek/side-face plane so default masculine faces stay chiseled rather than overly wide!
+    d[:, 0] -= sx * (0.0022 * hollow_m + 0.0014 * side_bridge)
     d[:, 2] -= (
         0.0015 * brow_m
         + 0.0012 * tip_m
-        + 0.0022 * chin_fwd
-        + 0.0014 * mand_cont
-        + 0.0010 * jaw_m
+        + 0.0024 * chin_fwd
+        + 0.0016 * mand_cont
+        + 0.0012 * jaw_m
         + (0.0009 * lip_m_u - 0.0009 * lip_m_l) * seam_lock_m
     )
     d[:, 2] += 0.0010 * shoulder_m
@@ -655,13 +655,16 @@ def compute_facial_muscle_deltas(pts, is_head=True, mesh_role="head", outer_safe
     # (male vs female MakeHuman form, see build_reshape_map.py); neck, cranium and lids keep the sculpt.
     masc_ref = ana.reference_masculine_delta(pts)
     if masc_ref is not None:
-        d = d * (1.0 - masc_ref[1][:, None]) + masc_ref[0]
-        # Strengthen the male jaw angle & chin subtly without widening/flattening the chin bottom
+        # Attenuate lateral X bloat slightly on the MakeHuman male delta while keeping full brow/jaw depth & length!
+        m_delta = masc_ref[0].copy()
+        m_delta[:, 0] *= 0.62
+        d = d * (1.0 - masc_ref[1][:, None]) + m_delta
+        # Refine forward chin/mandible projection & crisp jawline height without widening the face!
         mw = masc_ref[1]
         jaw_boost = 0.45 + 0.55 * mw
-        d[:, 0] += sx * jaw_boost * (0.0011 * chin_broad + 0.0020 * jaw_m + 0.0010 * mand_cont)
-        d[:, 1] -= jaw_boost * (0.0015 * chin_fwd + 0.0009 * mand_cont)
-        d[:, 2] -= jaw_boost * (0.0005 * jaw_m)
+        d[:, 0] -= sx * mw * (0.0016 * hollow_m + 0.0012 * side_bridge)
+        d[:, 1] -= jaw_boost * (0.0018 * chin_fwd + 0.0011 * mand_cont)
+        d[:, 2] -= jaw_boost * (0.0008 * jaw_m + 0.0008 * chin_fwd)
     deltas["morph_masculine"] = d
 
     # 2. morph_feminine: softer lifted brow, higher rounder cheekbones, delicate V-chin, slender neck (never clips teeth/eyes!)

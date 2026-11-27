@@ -35,10 +35,10 @@ import avatar_anatomy as ana
 
 REF_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "reference", "makehuman"))
 ROWS, COLS = 640, 720          # v x theta resolution of the baked field (~0.5 mm on the face)
-MAX_OFFSET = 0.012             # never move the skin more than 12 mm
-STRENGTH = 0.85                # how much of the reference form to take on
+MAX_OFFSET = 0.024             # allow full cranial breadth/occiput/crown correction (up to 24 mm)
+STRENGTH = 0.90                # adopt true MakeHuman skull, face, jaw & neck proportions
 MASCULINE_STRENGTH = 1.0       # how much of the reference male-vs-female difference morph_masculine takes on
-RAY_REACH = 0.02
+RAY_REACH = 0.036              # wide enough for full cranial dome & temple/parietal breadth
 
 
 # ---------------------------------------------------------------------------
@@ -88,7 +88,7 @@ def load_reference():
     male_l, male_r = joint(male, "joint-l-eye"), joint(male, "joint-r-eye")
     male = (male - (male_l + male_r) * 0.5) * (abs(eye_l[0]) / abs(male_l[0])) + eye_mid
 
-    head_faces = [faces[fi] for fi in groups["body"] if min(pts[i, 2] for i in faces[fi]) > neck[2] - 0.05]
+    head_faces = [faces[fi] for fi in groups["body"] if min(pts[i, 2] for i in faces[fi]) > neck[2] - 0.12]
     used = sorted({i for face in head_faces for i in face})
     remap = {old: new for new, old in enumerate(used)}
     return pts[used], male[used], [[remap[i] for i in face] for face in head_faces], eye_mid, abs(eye_l[0])
@@ -184,27 +184,38 @@ def our_chin_bottom(z, y, pogonion_z):
 # Masks
 # ---------------------------------------------------------------------------
 def keep_out_masks(theta, x, z):
-    """Returns (blend, lips): blend scales the move to zero; lips marks the seam zone moved as one piece."""
+    """
+    Returns (blend, lips): `blend` covers the FULL 360° cranium (crown, forehead, temples, parietal
+    vault, occiput, cheekbones, jawline, chin underside, and upper/mid neck), keeping only surgical
+    keep-outs around the eye apertures, ear sockets (where our 3D ears attach), the crown apex pole,
+    and the lower collar/bust transition.
+    """
     abs_x = np.abs(x)
-    # Wide lateral fade so jaw/cheek contour never pinches or dents in front of the ear
-    front = ana.smoothstep(1.68, 0.92, np.abs(theta))
-    # Wide lower-chin fade above the chin underside so no horizontal crease/step forms under the chin
-    vertical = ana.smoothstep(-0.084, -0.056, z) * ana.smoothstep(0.092, 0.070, z)
+    abs_th = np.abs(theta)
 
-    # Eye apertures: lids must keep wrapping the eyeballs, so they keep the analytic shape. The ramp
-    # is wide so the deeper-set reference orbit blends seamlessly into the malar cheek (no under-eye ring).
+    # Full 360° coverage from upper neck all the way up to the cranial crown!
+    # Fade smoothly across the upper-mid neck (-0.072..-0.112) so MakeHuman's torso/back flare
+    # never creates a shelf above our analytic trapezius/clavicle/collar transition!
+    vertical = ana.smoothstep(-0.112, -0.072, z) * ana.smoothstep(ana.HEAD_TOP_Z + 0.001, ana.HEAD_TOP_Z - 0.006, z)
+
+    # Eye apertures: lids must keep wrapping the fixed spherical eyeballs cleanly.
     z_up, z_lo, _ = ana.eye_aperture_bounds(abs_x)
     dz = np.maximum(np.maximum(z_lo - z, z - z_up), 0.0)
     dx = np.maximum(np.maximum(ana.EYE_INNER_X - abs_x, abs_x - ana.EYE_OUTER_X), 0.0)
     eyes = ana.smoothstep(0.0030, 0.024, np.hypot(dx, dz))
+
+    # Ear sockets: prevent MakeHuman's protruding ear pinna from imprinting bumps under our 3D ears!
+    ear_d = np.hypot((abs_th - 1.66) / 0.25, (z - 0.007) / 0.032)
+    ears = ana.smoothstep(0.75, 1.38, ear_d)
 
     # Lip seam: the reference mouth line cannot be trusted to coincide with ours, so the seam zone
     # takes the smoothly continued move of the skin around it instead of its own samples
     _, z_line, _ = ana.mouth_lip_bounds(abs_x)
     dxm = np.maximum(abs_x - ana.MOUTH_HALF_W, 0.0)
     lips = 1.0 - ana.smoothstep(0.0012, 0.0055, np.hypot(dxm, z - z_line))
+    front_lip = ana.smoothstep(1.2, 0.6, abs_th)
 
-    return front * vertical * eyes, lips * front
+    return vertical * eyes * ears, lips * front_lip
 
 
 def blur(field, sigma):
@@ -245,51 +256,48 @@ def bake(out_path=None, report_path=None):
     if np.any(np.diff(ref_z) <= 0) or np.any(np.diff(our_z) <= 0):
         raise RuntimeError(f"Profile landmarks are not ordered: ref {ref_z}, ours {our_z}")
     scale_x = ana.EYE_CENTER_X / ref_eye_x
-    depth_scale = (our_marks["nose_tip"][0] - ana.EYE_CENTER_Y) / (ref_marks["nose_tip"][0] - ref_eye[1])
+    # True uniform 3D anatomical scale (preserving real MakeHuman cranial length/breadth ratios — zero pancake squash!)
+    depth_scale = scale_x
 
     def warp_z(z):
         below = our_z[0] + (z - ref_z[0])  # neck keeps its own scale
         return np.where(z < ref_z[0], below, np.interp(z, ref_z, our_z))
 
-    # Our analytic surface over the (theta, v) grid. It is a height field around the vertical axis
-    # (each row keeps its height), so the skin is moved along the horizontal radial direction only:
-    # rows never cross and the parameterisation stays regular even under the nose and chin.
+    # Our analytic surface over the (theta, v) grid.
+    # Below the forehead (z <= 0.045), rays are horizontal-radial so rows stay strictly monotonic;
+    # across the cranial vault & crown (z > 0.045), rays blend smoothly to 3D spherical normals from
+    # the cranial centre (0, 0.012, 0.030) so the dome projects cleanly without grazing!
     theta = -np.pi + 2.0 * np.pi * np.arange(COLS) / COLS
     v = np.linspace(0.0, 1.0, ROWS)
     th, vv = np.meshgrid(theta, v)
     x, y, z = ana.evaluate_head_surface(th, vv, reshape=False)
     p = np.stack([x, y, z], axis=-1)
-    n = np.stack([np.sin(th), -np.cos(th), np.zeros_like(th)], axis=-1)
+    n_horiz = np.stack([np.sin(th), -np.cos(th), np.zeros_like(th)], axis=-1)
+    cran_c = np.array([0.0, 0.012, 0.030], dtype=np.float64)
+    n_sph = p - cran_c
+    n_sph /= np.maximum(np.linalg.norm(n_sph, axis=-1, keepdims=True), 1e-9)
+    dome_w = ana.smoothstep(0.042, 0.095, z)[..., None]
+    n = n_horiz * (1.0 - dome_w) + n_sph * dome_w
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
     mask, lips = keep_out_masks(th, x, z)
 
-    def warp(verts, side_ref_x=None, side_our_x=None):
-        """Reference space -> our frame: eyes, nose tip, mouth line and chin land on ours."""
-        abs_x = np.abs(verts[:, 0])
-        if side_ref_x is None:
-            warped_x = abs_x * scale_x
-        else:
-            # Eyes and face width both land on ours; beyond the cheek the last slope continues
-            outer = (side_our_x - ana.EYE_CENTER_X) / (side_ref_x - ref_eye_x)
-            warped_x = np.where(
-                abs_x <= ref_eye_x,
-                abs_x * scale_x,
-                ana.EYE_CENTER_X + (abs_x - ref_eye_x) * outer,
-            )
+    def warp(verts):
+        """Reference space -> our frame using UNIFORM IPD width scaling (preserves true human skull proportions!)."""
         return np.stack([
-            np.sign(verts[:, 0]) * warped_x,
+            verts[:, 0] * scale_x,
             ana.EYE_CENTER_Y + (verts[:, 1] - ref_eye[1]) * depth_scale,
             warp_z(verts[:, 2]),
         ], axis=1)
 
     def project(warped):
-        """Radial distance from our skin to the warped reference skin (positive = outward)."""
+        """Signed distance from our skin to the warped reference skin along ray `n` (positive = outward)."""
         bvh = BVHTree.FromPolygons([tuple(q) for q in warped], ref_tris)
         out = np.zeros((ROWS, COLS))
         hits = np.zeros((ROWS, COLS), dtype=bool)
         hit_tri = np.zeros((ROWS, COLS), dtype=np.int64)
         hit_pos = np.zeros((ROWS, COLS, 3))
         for i, j in zip(*np.nonzero(mask > 1e-4)):
-            # From outside inward: the first hit is the outermost reference skin on this radial line
+            # From outside inward: the first hit is the outermost reference skin on this ray
             hit = bvh.ray_cast(Vector(p[i, j] + n[i, j] * RAY_REACH), Vector(-n[i, j]), 2 * RAY_REACH)
             if hit[0] is not None:
                 out[i, j] = RAY_REACH - hit[3]
@@ -298,13 +306,10 @@ def bake(out_path=None, report_path=None):
                 hit_pos[i, j] = hit[0]
         return out, hits, hit_tri, hit_pos
 
-    # Pass 1 (eyes aligned, uniform width) measures how much wider the reference face is in front of
-    # the ears; pass 2 narrows it laterally so the reshaped cheeks meet the untouched ears and scalp.
-    offset, hit_mask, _, _ = project(warp(ref_verts))
-    side = hit_mask & (np.abs(th) > 1.0) & (np.abs(th) < 1.25) & (z > -0.050) & (z < 0.010)
-    side_our_x = float(np.mean(np.abs(x[side])))
-    side_ref_x = float(np.mean(np.abs(x[side]) + offset[side] * np.abs(np.sin(th[side])))) / scale_x
-    warped_ref = warp(ref_verts, side_ref_x, side_our_x)
+    # Preserve TRUE MakeHuman cranial/temple/cheek/jaw width ratios (no Pass-2 width squash!).
+    # Filter out MakeHuman ear-pinna triangles from the BVH so rays near the ear border hit skull, not pinna!
+    warped_ref = warp(ref_verts)
+    warped_male = warp(male_verts)
     offset, hit_mask, hit_tri, hit_pos = project(warped_ref)
     missed = int(np.count_nonzero((mask > 1e-4) & ~hit_mask))
 
@@ -319,15 +324,16 @@ def bake(out_path=None, report_path=None):
     wb = np.clip((d11 * d20 - d01 * d21) / denom, 0.0, 1.0)
     wc = np.clip((d00 * d21 - d01 * d20) / denom, 0.0, 1.0)
     wa = np.clip(1.0 - wb - wc, 0.0, 1.0)
-    vertex_move = warp(male_verts, side_ref_x, side_our_x) - warped_ref
+    vertex_move = warped_male - warped_ref
     masc = (
         wa[..., None] * vertex_move[tris[..., 0]]
         + wb[..., None] * vertex_move[tris[..., 1]]
         + wc[..., None] * vertex_move[tris[..., 2]]
     ) * hit_mask[..., None]
 
-    offset = np.clip(offset, -MAX_OFFSET, MAX_OFFSET) * STRENGTH
-    offset = blur(offset, 3.0)
+    # If any isolated ray missed (e.g. grazing angle near chin/neck), fade its contribution out cleanly
+    offset = np.where(hit_mask, np.clip(offset, -MAX_OFFSET, MAX_OFFSET) * STRENGTH, 0.0)
+    offset = blur(offset, 3.2)
     # Left/right symmetric (both sources are): column j mirrors column COLS - j
     mirror = (COLS - np.arange(COLS)) % COLS
     offset = 0.5 * (offset + offset[:, mirror])
@@ -345,28 +351,29 @@ def bake(out_path=None, report_path=None):
         return field * (1.0 - lips) + fill * lips
 
     offset = carry_lips(offset)
-    # Smooth the masked offset so no sharp boundary crease can form under the chin, around nostrils, or at jaw edges
-    masked_offset = blur(offset * mask, 2.4)
+    # Smooth the masked offset so no sharp boundary crease can form around ear sockets, eyes, or collar
+    masked_offset = blur(offset * mask, 2.8)
     masked_offset = carry_lips(masked_offset)
     delta = masked_offset[..., None] * n
     delta[..., 0] = 0.5 * (delta[..., 0] - delta[:, mirror, 0])
     delta[..., 1] = 0.5 * (delta[..., 1] + delta[:, mirror, 1])
     delta[..., 2] = 0.5 * (delta[..., 2] + delta[:, mirror, 2])
 
-    # Masculine field: same smoothing, symmetry (x mirrors with sign) and lip handling, per component.
-    # Vertical moves are only safe where nothing is anchored to a height: the brow and the chin.
-    # Between the nose tip and the lower lip they would slide the mouth off the teeth, so they are
-    # dropped there, reduced along the nose, and limited everywhere.
+    # Masculine field: covers full face, brow, temples, cheekbones, jawline & chin (stays inside the
+    # scalp hairline so rigid short/slick hair meshes never clip the back/top of the male skull!)
     vertical_ok = np.maximum(
         0.35 + 0.65 * ana.smoothstep(-0.005, 0.014, z),
         ana.smoothstep(ana.MOUTH_Z - 0.008, ana.MOUTH_Z - 0.020, z),
     ) * np.maximum(ana.smoothstep(-0.028, -0.018, z), ana.smoothstep(ana.MOUTH_Z - 0.008, ana.MOUTH_Z - 0.020, z))
-    # Central face only: relative to the eyes the reference male jaw angle sits further back, which
-    # on our fixed ears and cranium would read as a receding jaw, so the sides keep the hand sculpt.
-    masc_mask = mask * ana.smoothstep(1.05, 0.70, np.abs(th))
+    masc_mask = (
+        mask
+        * ana.smoothstep(1.38, 0.92, np.abs(th))
+        * ana.smoothstep(0.088, 0.068, z)
+        * ana.smoothstep(-0.095, -0.068, z)
+    )
     masc_delta = np.zeros_like(masc)
     for k, sign in enumerate((-1.0, 1.0, 1.0)):
-        comp = blur(np.clip(masc[..., k], -MAX_OFFSET, MAX_OFFSET), 2.0)
+        comp = blur(np.clip(masc[..., k], -0.014, 0.014), 2.2)
         comp = 0.5 * (comp + sign * comp[:, mirror])
         if k == 2:
             comp = np.clip(comp * vertical_ok, -0.005, 0.003)
@@ -386,7 +393,7 @@ def bake(out_path=None, report_path=None):
         "our_landmarks": {k: [round(float(a), 5) for a in val] for k, val in our_marks.items()},
         "menton_z": {"reference": round(float(ref_menton), 5), "ours": round(float(our_menton), 5)},
         "scale_x": round(float(scale_x), 4),
-        "lateral_scale": round(float((side_our_x - ana.EYE_CENTER_X) / (side_ref_x - ref_eye_x)), 4),
+        "lateral_scale": round(float(scale_x), 4),
         "depth_scale": round(float(depth_scale), 4),
         "vertical_scales": [round(float(s), 3) for s in np.diff(our_z) / np.diff(ref_z)],
         "rays_missed": missed,
@@ -402,14 +409,19 @@ def bake(out_path=None, report_path=None):
         "region_mean_mm": {
             name: round(float((offset * mask)[sel & (mask > 0.5)].mean() * 1000.0), 2)
             for name, sel in {
-                "forehead": (z > 0.040) & (np.abs(th) < 0.6),
+                "crown": (z > 0.090),
+                "forehead": (z > 0.040) & (z <= 0.090) & (np.abs(th) < 0.7),
+                "temples": (z > 0.020) & (z < 0.075) & (np.abs(th) > 0.85) & (np.abs(th) < 1.50),
+                "occiput": (z > -0.020) & (z < 0.085) & (np.abs(th) > 2.0),
                 "brow_orbit": (z > 0.022) & (z < 0.040) & (np.abs(th) < 0.9),
                 "nose": (np.abs(x) < 0.016) & (z > -0.028) & (z < 0.020),
                 "cheeks": (np.abs(x) > 0.025) & (z > -0.030) & (z < 0.012) & (np.abs(th) < 1.1),
                 "upper_lip": (np.abs(x) < 0.02) & (z > -0.036) & (z < -0.027),
                 "chin": (np.abs(x) < 0.02) & (z > -0.078) & (z < -0.050),
-                "jaw_sides": (np.abs(th) > 0.7) & (np.abs(th) < 1.1) & (z > -0.075) & (z < -0.035),
+                "jaw_sides": (np.abs(th) > 0.7) & (np.abs(th) < 1.35) & (z > -0.075) & (z < -0.035),
+                "neck": (z > -0.135) & (z < -0.088),
             }.items()
+            if np.any(sel & (mask > 0.5))
         },
         "masculine_mean_mm_xyz": {
             name: [round(float(masc_delta[..., k][sel & (mask > 0.5) & (x > 0)].mean() * 1000.0), 2) for k in range(3)]

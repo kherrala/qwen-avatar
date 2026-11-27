@@ -49,8 +49,8 @@ NECK_TOP_Z   = -0.0825
 NECK_BASE_Z  = -0.1460
 BUST_BOT_Z   = -0.2150
 
-# Head crown (classic ideal vertical proportions: eyes sit right at vertical midpoint of head!)
-HEAD_TOP_Z   = 0.1195
+# Head crown (authentic adult human vertical proportions matching MakeHuman IPD-scaled cranium!)
+HEAD_TOP_Z   = 0.1295
 
 # Baked reference-derived reshape field over the (theta, v) surface domain (see build_reshape_map.py)
 RESHAPE_MAP_PATH = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "head_reshape.npz"))
@@ -599,7 +599,7 @@ def short_hairline_z(ath):
 # Long / medium styles: side part and the innermost face-framing lock on each side of it
 # (build_head_mesh Tier 3 with s_loc = 0). That lock's path is the visible front hairline.
 LONG_PART_THETA = 0.24
-LONG_HAIRLINE_TOP_Z = 0.109
+LONG_HAIRLINE_TOP_Z = 0.118
 LONG_HAIRLINE_TEMPLE = (0.94, 0.022)  # (|theta|, z) where the lock reaches the temple
 
 
