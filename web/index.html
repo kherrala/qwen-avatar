@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" />
-  <link rel="stylesheet" href="./styles.css?v=mumble3" />
+  <link rel="stylesheet" href="./styles.css?v=mumble4" />
   <script type="importmap">
     {
       "imports": {
@@ -24,6 +24,21 @@
     <div id="viewport-container">
       <div id="ambient-halo"></div>
       <canvas id="avatar-canvas"></canvas>
+      <!-- Live Finance Studio Broadcast Overlay (Lower-Third & Market Ticker) -->
+      <div id="finance-broadcast-hud" class="finance-hud hidden" aria-live="polite">
+        <div class="finance-hud-bar glass">
+          <span class="finance-hud-accent" id="finance-hud-accent"></span>
+          <canvas id="finance-hud-mark" class="finance-hud-mark" width="44" height="44" aria-hidden="true"></canvas>
+          <div class="finance-hud-meta">
+            <div class="finance-hud-top">
+              <span class="finance-hud-wordmark" id="finance-hud-wordmark">inderes</span>
+              <span class="finance-hud-live"><span class="live-dot"></span>LIVE</span>
+            </div>
+            <div class="finance-hud-sub" id="finance-hud-sub">Equity Research · Helsinki</div>
+          </div>
+          <div class="finance-hud-ticker" id="finance-hud-ticker">INDERES  €21.40  +2.4%</div>
+        </div>
+      </div>
       <div id="look-toast" class="glass" aria-live="polite"></div>
       <!-- Local In-Browser Vision Face Mirror PiP HUD -->
       <aside id="vision-pip" class="glass hidden" aria-label="Local AI Face Mirror preview">
@@ -187,6 +202,7 @@
             <h4>Quick Archetypes</h4>
             <div class="chip-grid" id="archetype-chips">
               <button class="chip" data-archetype="natural">Natural</button>
+              <button class="chip" data-archetype="inderes_analyst">📊 Inderes Analyst</button>
               <button class="chip" data-archetype="netrunner">⚡ Netrunner</button>
               <button class="chip" data-archetype="corpo_glam">💎 Corpo Glam</button>
               <button class="chip" data-archetype="nomad">🔥 Nomad</button>
@@ -245,6 +261,7 @@
             <h4>Outfit</h4>
             <div class="chip-grid" id="garment-style-chips">
               <button class="chip active" data-garment="sweater">Knit Sweater</button>
+              <button class="chip" data-garment="vest">🧥 Patagonia Vest</button>
               <button class="chip" data-garment="tee">T-Shirt</button>
               <button class="chip" data-garment="turtleneck">Turtleneck</button>
               <button class="chip" data-garment="hoodie">Hoodie</button>
@@ -260,6 +277,76 @@
               <button class="swatch" data-garment-color="forest" style="--sw:#1d3a2a" title="Forest Green"></button>
               <button class="swatch" data-garment-color="camel" style="--sw:#a87d4f" title="Camel"></button>
               <button class="swatch" data-garment-color="red" style="--sw:#a5161c" title="Red"></button>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>👓 Eyewear</h4>
+            <div class="chip-grid" id="eyewear-style-chips">
+              <button class="chip active" data-eyewear-style="none">None</button>
+              <button class="chip" data-eyewear-style="analyst">Analyst Round</button>
+              <button class="chip" data-eyewear-style="wayfarer">Wayfarer</button>
+              <button class="chip" data-eyewear-style="browline">Browline</button>
+              <button class="chip" data-eyewear-style="rectangular">Titanium Rect</button>
+              <button class="chip" data-eyewear-style="aviator">Aviator</button>
+              <button class="chip" data-eyewear-style="cat_eye">Cat-Eye</button>
+            </div>
+            <span class="sub-label" style="margin-top:8px">Frame Finish</span>
+            <div class="swatch-row" id="eyewear-color-swatches">
+              <button class="swatch active" data-eyewear-color="black" style="--sw:#16181d" title="Obsidian Black"></button>
+              <button class="swatch" data-eyewear-color="tortoise" style="--sw:linear-gradient(135deg,#8f4a16 20%,#2b160a 55%,#d89236 100%)" title="Havana Tortoise"></button>
+              <button class="swatch" data-eyewear-color="gold" style="--sw:#d0ac64" title="Champagne Gold"></button>
+              <button class="swatch" data-eyewear-color="gunmetal" style="--sw:#4b5360" title="Gunmetal Titanium"></button>
+              <button class="swatch" data-eyewear-color="silver" style="--sw:#d4dbe4" title="Brushed Silver"></button>
+              <button class="swatch" data-eyewear-color="navy" style="--sw:#17284a" title="Executive Navy"></button>
+              <button class="swatch" data-eyewear-color="brand" id="swatch-eyewear-brand" style="--sw:#f05a28" title="Match Finance Brand Accent"></button>
+            </div>
+            <span class="sub-label" style="margin-top:8px">Optical Lenses</span>
+            <div class="chip-grid" id="eyewear-lens-chips">
+              <button class="chip active" data-eyewear-lens="clear_ar">Clear AR</button>
+              <button class="chip" data-eyewear-lens="blue_light">Blue-Light</button>
+              <button class="chip" data-eyewear-lens="smoke">Dark Sun</button>
+              <button class="chip" data-eyewear-lens="amber_grad">Amber Grad</button>
+              <button class="chip" data-eyewear-lens="indigo">Nordic Slate</button>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <h4>💼 Finance Branding</h4>
+            <div class="chip-grid" id="finance-brand-chips">
+              <button class="chip active" data-finance-brand="none">None</button>
+              <button class="chip" data-finance-brand="inderes">🟠 Inderes</button>
+              <button class="chip" data-finance-brand="nordea">Nordea</button>
+              <button class="chip" data-finance-brand="op_markets">OP Markets</button>
+              <button class="chip" data-finance-brand="nasdaq">Nasdaq</button>
+              <button class="chip" data-finance-brand="bloomberg">Bloomberg</button>
+              <button class="chip" data-finance-brand="goldman">Goldman</button>
+              <button class="chip" data-finance-brand="custom">✏️ Custom</button>
+            </div>
+            <div class="brand-toggles">
+              <label class="field inline-check"><input id="chk-brand-garment" type="checkbox" checked /><span>3D Chest Logo</span></label>
+              <label class="field inline-check"><input id="chk-brand-wall" type="checkbox" checked /><span>Studio Wall</span></label>
+              <label class="field inline-check"><input id="chk-brand-hud" type="checkbox" checked /><span>Broadcast Bar</span></label>
+            </div>
+            <div id="custom-brand-fields" class="custom-brand-fields hidden-row">
+              <div class="row two-col" style="margin-top:8px">
+                <label class="field">
+                  <span>Brand Wordmark</span>
+                  <input id="input-brand-name" type="text" value="NORDIC CAPITAL" maxlength="24" placeholder="e.g. inderes" />
+                </label>
+                <label class="field">
+                  <span>Accent Color</span>
+                  <input id="input-brand-accent" type="color" value="#f05a28" class="brand-color-input" />
+                </label>
+              </div>
+              <label class="field" style="margin-top:6px">
+                <span>Desk / Subtitle</span>
+                <input id="input-brand-subtitle" type="text" value="Equity Research · Live" maxlength="40" placeholder="Equity Research · Helsinki" />
+              </label>
+              <label class="field" style="margin-top:6px">
+                <span>Market Ticker</span>
+                <input id="input-brand-ticker" type="text" value="INDERES  €21.40  +2.4%" maxlength="36" placeholder="OMXH25  4,812  +0.8%" />
+              </label>
             </div>
           </section>
 
@@ -724,6 +811,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=cues47"></script>
+  <script type="module" src="./app.js?v=cues51"></script>
 </body>
 </html>

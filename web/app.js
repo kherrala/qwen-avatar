@@ -1,4 +1,5 @@
-import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo35";
+import { AvatarController, APPEARANCE_MORPHS, FINANCE_BRANDS } from "./avatar_controller.js?v=photo38";
+import { renderBrandMarkCanvas } from "./finance_branding.js?v=3";
 import { SpeechEngine } from "./speech_engine.js?v=cues4";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
@@ -943,6 +944,33 @@ function syncAllStudioUI(animateSliders = false) {
   syncActiveGroup("[data-garment]", "garment", avatar.activeGarment);
   syncActiveGroup("[data-garment-color]", "garmentColor", avatar.activeGarmentColor);
 
+  // Eyewear controls
+  const ew = avatar.eyewear || { style: "none", color: "black", lens: "clear_ar" };
+  syncActiveGroup("[data-eyewear-style]", "eyewearStyle", ew.style);
+  syncActiveGroup("[data-eyewear-color]", "eyewearColor", ew.color);
+  syncActiveGroup("[data-eyewear-lens]", "eyewearLens", ew.lens);
+
+  // Finance Branding controls & Broadcast HUD
+  const br = avatar.branding || { brand: "none" };
+  syncActiveGroup("[data-finance-brand]", "financeBrand", br.brand || "none");
+  const chkBG = document.getElementById("chk-brand-garment");
+  const chkBW = document.getElementById("chk-brand-wall");
+  const chkBH = document.getElementById("chk-brand-hud");
+  if (chkBG) chkBG.checked = br.showGarmentLogo !== false;
+  if (chkBW) chkBW.checked = br.showBackdropLogo !== false;
+  if (chkBH) chkBH.checked = br.showLowerThird !== false;
+  const customWrap = document.getElementById("custom-brand-fields");
+  if (customWrap) customWrap.classList.toggle("open", br.brand === "custom");
+  const inpBN = document.getElementById("input-brand-name");
+  const inpBS = document.getElementById("input-brand-subtitle");
+  const inpBT = document.getElementById("input-brand-ticker");
+  const inpBA = document.getElementById("input-brand-accent");
+  if (inpBN && br.customName !== undefined) inpBN.value = br.customName;
+  if (inpBS && br.customSubtitle !== undefined) inpBS.value = br.customSubtitle;
+  if (inpBT && br.customTicker !== undefined) inpBT.value = br.customTicker;
+  if (inpBA && br.customAccent) inpBA.value = br.customAccent;
+  renderFinanceBroadcastHUD();
+
   // Makeup swatches/selects
   const mk = avatar.makeup;
   if (mk) {
@@ -1025,6 +1053,27 @@ const ARCHETYPES = {
       : { lipShade: "deep_plum", lipAmount: 0.76, blushShade: "berry_flush", blushAmount: 0.32, shadowShade: "smoky_slate", shadowAmount: 0.82, linerAmount: 0.92, linerColor: 0x0b0a0c, mascaraShade: "jet_black", mascaraAmount: 0.92, lashLength: 0.88 },
     details: { freckles: 0.0, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "cyber_geo", tattooColor: "ink_black", tattooOpacity: 0.85, cyberware: "v_seams", cyberMetal: "titanium", cyberNeon: "cyan", cyberGlow: 0.88 },
     morphs: { morph_cheekbones_high: 0.42 },
+  }),
+  inderes_analyst: (isMasc) => ({
+    hairStyle: isMasc ? "short" : "medium",
+    hairColor: isMasc ? "dark_brown" : "chestnut",
+    beardStyle: isMasc ? "stubble" : "none",
+    garment: "vest",
+    garmentColor: isMasc ? "default" : "navy",
+    eyewear: { style: isMasc ? "rectangular" : "analyst", color: isMasc ? "gunmetal" : "tortoise", lens: "clear_ar" },
+    branding: {
+      brand: "inderes",
+      showGarmentLogo: true,
+      showBackdropLogo: true,
+      showLowerThird: true,
+    },
+    skinTone: "light_warm",
+    eyes: { left: "blue", right: "blue", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" },
+    makeup: isMasc
+      ? { lipShade: "natural_nude", lipAmount: 0.0, blushShade: "soft_peach", blushAmount: 0, shadowShade: "warm_bronze", shadowAmount: 0, linerAmount: 0, linerColor: 0x161110, mascaraShade: "soft_espresso", mascaraAmount: 0, lashLength: 0 }
+      : { lipShade: "natural_nude", lipAmount: 0.24, blushShade: "soft_peach", blushAmount: 0.22, shadowShade: "warm_bronze", shadowAmount: 0.28, linerAmount: 0.32, linerColor: 0x1d1513, mascaraShade: "soft_espresso", mascaraAmount: 0.45, lashLength: 0.28 },
+    details: { freckles: 0.08, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.0 },
+    morphs: { morph_cheekbones_high: 0.22 },
   }),
   corpo_glam: (isMasc) => ({
     hairStyle: isMasc ? "slick" : "long",
@@ -1679,8 +1728,15 @@ function randomizeCharacter() {
     hairColor: pick(vibe.hairColors),
     hairShape,
     beardStyle: isMasc ? pick(["none", "stubble", "stubble", "goatee", "full"]) : "none",
-    garment: pick(["sweater", "sweater", "tee", "turtleneck", "hoodie", "leather"]),
+    garment: pick(["sweater", "sweater", "vest", "tee", "turtleneck", "hoodie", "leather"]),
     garmentColor: pick(["default", "default", "default", "black", "charcoal", "white", "navy", "burgundy", "forest", "camel", "red"]),
+    eyewear: Math.random() < 0.38
+      ? {
+          style: pick(["analyst", "wayfarer", "browline", "rectangular", "aviator", ...(isMasc ? [] : ["cat_eye"])]),
+          color: pick(["black", "tortoise", "gold", "gunmetal", "silver", "navy"]),
+          lens: pick(["clear_ar", "clear_ar", "blue_light", "smoke", "amber_grad", "indigo"]),
+        }
+      : { style: "none", color: "black", lens: "clear_ar" },
     skinTone: pick(vibe.skins),
     eyes: { left: eL, right: eR, heterochromia: het, cyberOptics: cyberEye, cyberColor: neon === "none" ? "cyan" : neon },
     makeup: isMasc
@@ -1824,6 +1880,130 @@ document.querySelectorAll("[data-garment-color]").forEach((btn) => {
     scheduleSaveAvatarState();
   });
 });
+
+// --- Eyewear Controls ---
+document.querySelectorAll("[data-eyewear-style]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    pushLookHistory();
+    avatar.setEyewear({ style: btn.dataset.eyewearStyle });
+    syncActiveGroup("[data-eyewear-style]", "eyewearStyle", avatar.eyewear.style);
+    scheduleSaveAvatarState();
+  });
+});
+document.querySelectorAll("[data-eyewear-color]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    pushLookHistory();
+    avatar.setEyewear({ color: btn.dataset.eyewearColor });
+    syncActiveGroup("[data-eyewear-color]", "eyewearColor", avatar.eyewear.color);
+    scheduleSaveAvatarState();
+  });
+});
+document.querySelectorAll("[data-eyewear-lens]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    pushLookHistory();
+    avatar.setEyewear({ lens: btn.dataset.eyewearLens });
+    syncActiveGroup("[data-eyewear-lens]", "eyewearLens", avatar.eyewear.lens);
+    scheduleSaveAvatarState();
+  });
+});
+
+// --- Custom Finance Branding Controls & Broadcast Lower-Third HUD ---
+function renderFinanceBroadcastHUD() {
+  const hud = document.getElementById("finance-broadcast-hud");
+  if (!hud) return;
+  const br = avatar.branding || { brand: "none" };
+  const resolved = avatar.getResolvedBrand();
+  const isActive = br.brand && br.brand !== "none";
+
+  // Keep eyewear "Brand Accent" swatch synchronized with active finance brand accent!
+  const swBrand = document.getElementById("swatch-eyewear-brand");
+  if (swBrand && resolved?.accent) {
+    swBrand.style.setProperty("--sw", resolved.accent);
+  }
+
+  // Update sidebar title subtly when branded (restores clean default when None)
+  const brandTitleEl = document.querySelector(".brand-title");
+  if (brandTitleEl) {
+    brandTitleEl.textContent = isActive ? `${resolved.wordmark || resolved.name} Studio` : "Strata 3D Avatar";
+  }
+
+  if (!isActive || br.showLowerThird === false) {
+    hud.classList.add("hidden");
+    return;
+  }
+
+  const accentBar = document.getElementById("finance-hud-accent");
+  const markCanvas = document.getElementById("finance-hud-mark");
+  const wordEl = document.getElementById("finance-hud-wordmark");
+  const subEl = document.getElementById("finance-hud-sub");
+  const tickEl = document.getElementById("finance-hud-ticker");
+  const liveBadge = hud.querySelector(".finance-hud-live");
+  const liveDot = hud.querySelector(".finance-hud-live .live-dot");
+
+  if (accentBar) accentBar.style.background = resolved.accent;
+  if (liveDot) {
+    liveDot.style.background = resolved.accent;
+    liveDot.style.boxShadow = `0 0 8px ${resolved.accent}`;
+  }
+  if (liveBadge) {
+    liveBadge.style.borderColor = `${resolved.accent}70`;
+    liveBadge.style.background = `${resolved.accent}28`;
+  }
+  if (wordEl) wordEl.textContent = resolved.wordmark || resolved.name;
+  if (subEl) subEl.textContent = resolved.subtitle || "";
+  if (tickEl) tickEl.textContent = resolved.ticker || "";
+  if (markCanvas) renderBrandMarkCanvas(markCanvas, resolved);
+  hud.classList.remove("hidden");
+}
+
+document.querySelectorAll("[data-finance-brand]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    pushLookHistory();
+    const brandKey = btn.dataset.financeBrand;
+    avatar.setFinanceBranding({ brand: brandKey });
+    syncActiveGroup("[data-finance-brand]", "financeBrand", brandKey);
+    const customWrap = document.getElementById("custom-brand-fields");
+    if (customWrap) customWrap.classList.toggle("open", brandKey === "custom");
+    renderFinanceBroadcastHUD();
+    if (brandKey !== "none") {
+      const resolved = avatar.getResolvedBrand();
+      showLookToast(`💼 ${resolved.name} Branding Active`);
+    }
+    scheduleSaveAvatarState();
+  });
+});
+
+for (const [id, key] of [
+  ["chk-brand-garment", "showGarmentLogo"],
+  ["chk-brand-wall",    "showBackdropLogo"],
+  ["chk-brand-hud",     "showLowerThird"],
+]) {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("change", () => {
+      avatar.setFinanceBranding({ [key]: el.checked });
+      renderFinanceBroadcastHUD();
+      scheduleSaveAvatarState();
+    });
+  }
+}
+
+for (const [id, key] of [
+  ["input-brand-name",     "customName"],
+  ["input-brand-subtitle", "customSubtitle"],
+  ["input-brand-ticker",   "customTicker"],
+  ["input-brand-accent",   "customAccent"],
+]) {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("input", (ev) => {
+      avatar.setFinanceBranding({ brand: "custom", [key]: el.value });
+      syncActiveGroup("[data-finance-brand]", "financeBrand", "custom");
+      renderFinanceBroadcastHUD();
+      scheduleSaveAvatarState(ev);
+    });
+  }
+}
 document.querySelectorAll("[data-hair-color]").forEach((btn) => {
   btn.addEventListener("click", () => {
     const val = btn.dataset.hairColor;
@@ -2421,6 +2601,12 @@ const AVATAR_STORAGE_KEY = "qwen_avatar_state_v1";
 let avatarPersistenceReady = false;
 let saveStateTimer = null;
 let lastWrittenHash = "";
+// History: every settled change of look is its own browser history entry, so back and forward step
+// through looks. The steps of one slider or colour-well drag stay in one entry.
+const URL_ENTRY_STATE = { avatarLook: true };
+let urlEntryControl = null;       // slider whose edits the newest entry is collecting
+let pendingUrlControl = null;     // slider behind the save that is waiting on the timer
+let followingUrlHistory = false;  // true while a look from the address bar is being applied
 
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -2458,6 +2644,8 @@ function compactDNAForUrl(dna) {
     beardStyle: dna.beardStyle,
     garment: dna.garment,
     garmentColor: dna.garmentColor,
+    eyewear: dna.eyewear && dna.eyewear.style !== "none" ? { ...dna.eyewear } : undefined,
+    branding: dna.branding && dna.branding.brand !== "none" ? { ...dna.branding } : undefined,
     skinTone: dna.skinTone,
     eyes,
     makeup,
@@ -2530,17 +2718,25 @@ function readSharedAvatarFromUrl() {
   }
 }
 
-function syncUrlWithPayload(payload) {
+// Returns true when the address changed
+function syncUrlWithPayload(payload, { pushHistory = false } = {}) {
+  if (followingUrlHistory) return false;
   try {
     const token = buildShareToken(payload);
     const nextHash = `#avatar=${token}`;
-    if (window.location.hash !== nextHash) {
+    if (window.location.hash === nextHash) {
       lastWrittenHash = nextHash;
-      const base = `${window.location.pathname}${window.location.search}`;
-      window.history.replaceState(null, "", `${base}${nextHash}`);
+      return false;
     }
+    const url = `${window.location.pathname}${window.location.search}${nextHash}`;
+    // An address without a look yet is completed in place rather than left behind in the history
+    if (pushHistory && window.location.hash.startsWith("#avatar=")) window.history.pushState(URL_ENTRY_STATE, "", url);
+    else window.history.replaceState(URL_ENTRY_STATE, "", url);
+    lastWrittenHash = nextHash;
+    return true;
   } catch (_) {
     // Ignore restricted history API contexts gracefully
+    return false;
   }
 }
 
@@ -2555,8 +2751,8 @@ function readSavedAvatarState() {
   }
 }
 
-function saveAvatarStateNow() {
-  if (!avatarPersistenceReady) return;
+function saveAvatarStateNow({ pushHistory = false } = {}) {
+  if (!avatarPersistenceReady) return false;
   try {
     const prev = readSavedAvatarState() || {};
     const presets = { ...(prev.presets || {}) };
@@ -2577,19 +2773,27 @@ function saveAvatarStateNow() {
       skinDetail: sliderSkinDetail ? parseFloat(sliderSkinDetail.value) : 1.0,
       lang: speech.lang || "fi-FI",
     };
-    window.localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(payload));
-    syncUrlWithPayload(payload);
+    try {
+      window.localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {
+      // Ignore private-mode / storage-quota errors gracefully
+    }
+    return syncUrlWithPayload(payload, { pushHistory });
   } catch (_) {
-    // Ignore private-mode / storage-quota errors gracefully
+    return false;
   }
 }
 
-function scheduleSaveAvatarState() {
+function scheduleSaveAvatarState(ev) {
   if (!avatarPersistenceReady) return;
+  const el = ev?.target;
+  pendingUrlControl = el?.matches?.('input[type="range"], input[type="color"]') ? el : null;
   if (saveStateTimer) clearTimeout(saveStateTimer);
   saveStateTimer = setTimeout(() => {
     saveStateTimer = null;
-    saveAvatarStateNow();
+    const control = pendingUrlControl;
+    const sameDrag = control !== null && control === urlEntryControl;
+    if (saveAvatarStateNow({ pushHistory: !sameDrag })) urlEntryControl = control;
   }, 180);
 }
 
@@ -2645,14 +2849,36 @@ async function applySharedUrlState(shared) {
   }
 }
 
-window.addEventListener("hashchange", async () => {
-  if (window.location.hash === lastWrittenHash) return;
-  const shared = readSharedAvatarFromUrl();
-  if (!shared) return;
-  await applySharedUrlState(shared);
+// Back, forward, or a pasted link: show the look the address now names
+async function followUrlHash() {
+  if (followingUrlHistory) return; // the running pass re-checks the address when it finishes
+  followingUrlHistory = true;
+  let applied = false;
+  let pastedLink = false;
+  try {
+    while (window.location.hash !== lastWrittenHash) {
+      const hash = window.location.hash;
+      const shared = readSharedAvatarFromUrl();
+      if (!shared) break;
+      if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = null; }
+      urlEntryControl = null;
+      pastedLink = !window.history.state?.avatarLook;
+      await applySharedUrlState(shared);
+      lastWrittenHash = hash;
+      applied = true;
+    }
+  } finally {
+    followingUrlHistory = false;
+  }
+  if (!applied) return;
+  if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = null; }
   saveAvatarStateNow();
-  showLookToast("🔗 Loaded shared avatar!");
-});
+  if (pastedLink) {
+    try { window.history.replaceState(URL_ENTRY_STATE, "", window.location.href); } catch (_) {}
+    showLookToast("🔗 Loaded shared avatar!");
+  }
+}
+window.addEventListener("hashchange", followUrlHash);
 
 for (const evName of ["click", "input", "change"]) {
   settingsDrawer?.addEventListener(evName, scheduleSaveAvatarState);
@@ -2795,7 +3021,8 @@ async function boot() {
     await loadPreset(initialPreset, { restoreSaved: true });
     populateVoices();
     avatarPersistenceReady = true;
-    if (saved) syncUrlWithPayload(saved);
+    // The starting look gets its address too, so "back" can return to it after the first change
+    saveAvatarStateNow();
   }
 
   const presetNow = AI_PROVIDER_PRESETS[strata.provider] || AI_PROVIDER_PRESETS.custom;

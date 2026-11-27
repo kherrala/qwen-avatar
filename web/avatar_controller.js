@@ -23,6 +23,11 @@ import { FaceMicroExpressions } from "./micro_expressions.js?v=1";
 import { addBeardShells } from "./beard_shells.js";
 import { addScalpStrands } from "./scalp_strands.js";
 import { addMouthDepthShade } from "./mouth_shading.js";
+import { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, EyewearRig } from "./eyewear.js?v=2";
+import { FINANCE_BRANDS, FinanceBrandingRig } from "./finance_branding.js?v=3";
+import { FinanceVestRig } from "./finance_vest.js?v=2";
+
+export { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, FINANCE_BRANDS };
 
 // Simulated hair guide chains around the head (hair cards blend between the two nearest)
 const HAIR_GUIDE_COUNT = 12;
@@ -53,6 +58,7 @@ export const GARMENT_STYLE_MESHES = {
   turtleneck: "Avatar_Garment_Turtleneck",
   hoodie: "Avatar_Garment_Hoodie",
   leather: "Avatar_Garment_Leather",
+  vest: "Avatar_Garment_Vest",
 };
 
 // Garment colours; "default" leaves every garment in the colour it was made in
@@ -434,6 +440,11 @@ export class AvatarController {
     this.activeBeardStyle = "none";
     this.activeGarment = "sweater";
     this.activeGarmentColor = "default";
+    this.eyewearRig = new EyewearRig();
+    this.eyewear = { style: "none", color: "black", lens: "clear_ar" };
+    this.brandingRig = new FinanceBrandingRig();
+    this.branding = { ...this.brandingRig.config };
+    this.vestRig = new FinanceVestRig();
     this.activeHairColor = "chestnut";
     this.activeSkinTone = "light_warm";
     this.eyeConfig = { left: "hazel", right: "hazel", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" };
@@ -3281,11 +3292,32 @@ export class AvatarController {
       }
     }
 
-    // Apply current style, color, skin tone, eyes, makeup & Cyberpunk detail selections right after loading
+    // Attach procedural 3D PBR Eyewear to Head bone, Patagonia Finance Vest to Chest bone & Finance Branding!
+    const earMeshInitL = this.morphMeshes.find((m) => m.name && m.name.includes("Avatar_Ear_L")) || null;
+    if (this.bones.Head) {
+      this.eyewearRig.attachToHead(this.bones.Head, this.avatarRoot, headMeshInit, earMeshInitL);
+      this.eyewearRig.updateMorphFit(this.currentAppearanceWeights);
+    }
+    const sweaterMeshInit = (this.styleMeshes[GARMENT_STYLE_MESHES.sweater] || []).find((o) => o && o.isMesh) || null;
+    this.vestRig.attachToChest(this.bones.Chest || this.bones.Neck, this.avatarRoot, sweaterMeshInit, headMeshInit);
+
+    const garmentMeshesByStyle = {};
+    for (const [gKey, gName] of Object.entries(GARMENT_STYLE_MESHES)) {
+      if (gKey === "vest") {
+        garmentMeshesByStyle[gKey] = this.vestRig.getPrimaryMesh() ? [this.vestRig.getPrimaryMesh()] : [];
+      } else {
+        garmentMeshesByStyle[gKey] = this.styleMeshes[gName] || [];
+      }
+    }
+    this.brandingRig.attachToScene(this.scene, this.bones.Chest || this.bones.Neck, this.avatarRoot, garmentMeshesByStyle);
+
+    // Apply current style, color, skin tone, eyes, eyewear, finance branding, makeup & details right after loading
     this.setHairStyle(this.activeHairStyle);
     this.setBeardStyle(this.activeBeardStyle);
     this.setGarmentStyle(this.activeGarment);
     this.setGarmentColor(this.activeGarmentColor);
+    this.setEyewear(this.eyewear);
+    this.setFinanceBranding(this.branding);
     this.setHairColor(this.activeHairColor, true);
     this.setSkinTone(this.activeSkinTone, true);
     this._syncEyeUniforms(true);
@@ -3416,8 +3448,11 @@ export class AvatarController {
     if (!(style in GARMENT_STYLE_MESHES)) return;
     this.activeGarment = style;
     for (const [key, meshName] of Object.entries(GARMENT_STYLE_MESHES)) {
+      if (key === "vest") continue;
       for (const o of this.styleMeshes[meshName] || []) o.visible = key === style;
     }
+    if (this.vestRig) this.vestRig.setVisible(style === "vest");
+    if (this.brandingRig) this.brandingRig.syncGarmentSurface(this.activeGarment, this.activeGarmentColor);
   }
 
   setGarmentColor(colorKey) {
@@ -3428,6 +3463,39 @@ export class AvatarController {
       if (hex === null) material.color.copy(original);
       else material.color.set(hex);
     }
+    if (this.vestRig) this.vestRig.setColor(hex);
+    if (this.brandingRig) this.brandingRig.syncGarmentSurface(this.activeGarment, this.activeGarmentColor);
+  }
+
+  setEyewear(partial = {}) {
+    if (!partial || typeof partial !== "object") return;
+    if (partial.style && partial.style in EYEWEAR_STYLES) {
+      this.eyewear.style = partial.style;
+      this.eyewearRig.setStyle(partial.style);
+    }
+    if (partial.color && partial.color in EYEWEAR_COLORS) {
+      this.eyewear.color = partial.color;
+      this.eyewearRig.setColor(partial.color);
+    }
+    if (partial.lens && partial.lens in EYEWEAR_LENSES) {
+      this.eyewear.lens = partial.lens;
+      this.eyewearRig.setLens(partial.lens);
+    }
+    this.eyewearRig.updateMorphFit(this.currentAppearanceWeights);
+  }
+
+  setFinanceBranding(partial = {}) {
+    if (!partial || typeof partial !== "object") return;
+    const resolved = this.brandingRig.setConfig(partial);
+    this.branding = { ...this.brandingRig.config };
+    if (resolved && typeof resolved.accentHex === "number") {
+      this.eyewearRig.setBrandAccentColor(resolved.accentHex);
+    }
+    return resolved;
+  }
+
+  getResolvedBrand() {
+    return this.brandingRig.getResolvedBrand();
   }
 
   setHairStyle(style, withScan = false) {
@@ -3850,6 +3918,7 @@ export class AvatarController {
     }
 
     // 7. Smoothly morph 3D Facial Appearance Blendshapes!
+    let morphsChanged = false;
     for (const item of APPEARANCE_MORPHS) {
       const key = item.key;
       const targetVal = this.appearanceWeights[key] ?? 0;
@@ -3858,7 +3927,11 @@ export class AvatarController {
         const nextVal = curVal + (targetVal - curVal) * k;
         this.currentAppearanceWeights[key] = Math.abs(targetVal - nextVal) < 0.001 ? targetVal : nextVal;
         this._setMorphImmediate(key, this.currentAppearanceWeights[key]);
+        morphsChanged = true;
       }
+    }
+    if (morphsChanged && this.eyewearRig) {
+      this.eyewearRig.updateMorphFit(this.currentAppearanceWeights);
     }
   }
 
@@ -3914,6 +3987,8 @@ export class AvatarController {
       beardStyle: this.activeBeardStyle,
       garment: this.activeGarment,
       garmentColor: this.activeGarmentColor,
+      eyewear: { ...this.eyewear },
+      branding: { ...this.branding },
       skinTone: this.activeSkinTone,
       eyes: { ...this.eyeConfig },
       makeup: { ...this.makeup },
@@ -3949,6 +4024,8 @@ export class AvatarController {
 
     if (dna.garment) this.setGarmentStyle(dna.garment);
     if (dna.garmentColor) this.setGarmentColor(dna.garmentColor);
+    if (dna.eyewear) this.setEyewear(dna.eyewear);
+    if (dna.branding) this.setFinanceBranding(dna.branding);
     if (dna.skinTone)  this.setSkinTone(dna.skinTone, instant);
     if (dna.eyes) {
       this.eyeConfig = { ...this.eyeConfig, ...dna.eyes };
@@ -3993,6 +4070,7 @@ export class AvatarController {
     if (instant) {
       this.currentAppearanceWeights[key] = clamped;
       this._setMorphImmediate(key, clamped);
+      if (this.eyewearRig) this.eyewearRig.updateMorphFit(this.currentAppearanceWeights);
     }
     if (key === "morph_age_mature") {
       this.ageAmount = clamped;
