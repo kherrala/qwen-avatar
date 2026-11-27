@@ -5,8 +5,8 @@ import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2"
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision5";
 import { FaceCalibrator, fitAppearance, loadCalibrationModel } from "./face_calibration.js?v=1";
-import { MumbleModeController } from "./mumble_mode.js?v=6";
-import { generateOfflineReply } from "./offline_responder.js?v=2";
+import { MumbleModeController, MUMBLE_SYSTEM_PROMPT_PODCAST_FI } from "./mumble_mode.js?v=7";
+import { generateOfflineReply } from "./offline_responder.js?v=3";
 
 const appEl = document.getElementById("app");
 const canvas = document.getElementById("avatar-canvas");
@@ -518,9 +518,12 @@ async function connectStrata({ silent = false } = {}) {
   }
 }
 
+let activeChatPersona = null; // null (auto by preset) | "inderes_podcast"
+
 function deliverOfflineReply(userText, assistantBubble, replySync) {
+  const effectivePersona = activeChatPersona === "inderes_podcast" ? "inderes_podcast" : activePreset;
   const offline = generateOfflineReply(userText, {
-    persona: activePreset,
+    persona: effectivePersona,
     lang: speech.lang,
   });
   replySync.done = true;
@@ -706,6 +709,11 @@ const DEFAULT_PROMPTS = {
   fi: "Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).",
   en: "You are a warm, witty, lifelike 3D voice assistant. Keep replies concise and natural for spoken conversation (1 to 3 sentences, no markdown formatting or bullet lists).",
 };
+const INDERES_PODCAST_CHAT_PROMPT_FI =
+  "Olet hilpeän narsistinen, täysin todellisuudesta irtaantunut suomalaisen pörssilistatun teknologiayhtiön toimitusjohtaja Inderes-podcastin Q4-tuloshaastattelussa. " +
+  "Yhtiösi liikevaihto on laskenut tasan 6 vuotta putkeen ja tulos on syvästi alle 0 euroa (tappiollinen), kassa hupenee ja osakekurssi on romahtanut, mutta olet vakuuttunut omasta visionäärisestä neroudestasi. " +
+  "Puolusta yhtiötäsi pokkana konsultti- ja pörssijargonilla ('hallittu legacy-liikevaihdon karsiminen', 'etupainotteinen AI-alustainvestointi', 'oikaistu pro forma -synergiakate', 'J-käyrä') ja gaslightaa lempeän ylimielisesti kysyjää. " +
+  "Vastaa puhutulla suomen kielellä, lyhyesti ja nasevasti (1–3 lausetta, ei markdownia tai luettelomerkkejä).";
 const LEGACY_PROMPTS = new Set([
   "Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja, joka toimii paikallisesti Stratalla. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).",
   "You are a warm, witty, lifelike 3D voice assistant running locally on Strata. Keep replies concise and natural for spoken conversation (1 to 3 sentences, no markdown formatting or bullet lists).",
@@ -1224,7 +1232,13 @@ document.querySelectorAll("[data-archetype]").forEach((btn) => {
       await loadPreset("masculine", { restoreSaved: false });
     }
     avatar.applyCharacterDNA(fn(activePreset === "masculine"), { animated: true });
-    if (key === "inderes_ceo") avatar.setMood("smileSoft");
+    if (key === "inderes_ceo") {
+      activeChatPersona = "inderes_podcast";
+      if (inputSystemPrompt) inputSystemPrompt.value = INDERES_PODCAST_CHAT_PROMPT_FI;
+      avatar.setMood("smileSoft");
+    } else {
+      activeChatPersona = null;
+    }
     triggerTransitionVisualFeedback(false);
     syncActiveGroup("[data-archetype]", "archetype", key);
     syncAllStudioUI(true);
@@ -2273,21 +2287,30 @@ function highlightMoodPill(mood) {
 //   - Masculine: Tech-CEO / Stock-Bro / Spy-Affair Brag Mode ("Pöhinä-tila")
 // ---------------------------------------------------------------------------
 const pillMumbleMode = document.getElementById("pill-mumble-mode");
+const pillInderesPodcast = document.getElementById("pill-inderes-podcast");
 
 function syncMumbleButtonUI() {
-  if (!pillMumbleMode) return;
   const active = Boolean(mumbleMode && mumbleMode.active);
+  const podcastActive = active && mumbleMode.mode === "inderes_podcast";
+  const standardActive = active && !podcastActive;
   const isMasc = activePreset === "masculine";
-  pillMumbleMode.classList.toggle("active", active);
-  pillMumbleMode.classList.toggle("mumble-masc", isMasc);
-  if (active) {
-    pillMumbleMode.textContent = isMasc ? "⏹ Stop Bragging" : "⏹ Stop Mumbling";
-  } else {
-    pillMumbleMode.textContent = isMasc ? "🕶️ Brag Mode (FI)" : "😤 Mumble Mode (FI)";
+
+  if (pillMumbleMode) {
+    pillMumbleMode.classList.toggle("active", standardActive);
+    pillMumbleMode.classList.toggle("mumble-masc", isMasc);
+    if (standardActive) {
+      pillMumbleMode.textContent = isMasc ? "⏹ Stop Bragging" : "⏹ Stop Mumbling";
+    } else {
+      pillMumbleMode.textContent = isMasc ? "🕶️ Brag Mode (FI)" : "😤 Mumble Mode (FI)";
+    }
+    pillMumbleMode.title = isMasc
+      ? "Endless Finnish tech-CEO stock, career & spy-affair bragging (improvises with Strata when online)"
+      : "Endless Finnish disgruntled-wife mumbling (improvises with Strata when online)";
   }
-  pillMumbleMode.title = isMasc
-    ? "Endless Finnish tech-CEO stock, career & spy-affair bragging (improvises with Strata when online)"
-    : "Endless Finnish disgruntled-wife mumbling (improvises with Strata when online)";
+  if (pillInderesPodcast) {
+    pillInderesPodcast.classList.toggle("active", podcastActive);
+    pillInderesPodcast.textContent = podcastActive ? "⏹ Lopeta Podcast" : "🎙️ Inderes Podcast (FI)";
+  }
 }
 
 mumbleMode = new MumbleModeController({
@@ -2308,7 +2331,7 @@ mumbleMode = new MumbleModeController({
     strataDot.className = "status-dot offline";
   },
   onAppendBubble: (text, meta) => {
-    const isMasc = meta?.persona === "masculine";
+    const isMasc = meta?.persona === "masculine" || meta?.persona === "inderes_podcast";
     const icon = meta?.emoji || (isMasc ? "🕶️" : "😤");
     const cls = isMasc ? "assistant mumble mumble-masc" : "assistant mumble";
     const bubble = appendMessage(cls, `${icon} “${text}”`);
@@ -2337,7 +2360,7 @@ function stopMumbleMode({ silent = false } = {}) {
 
 function toggleMumbleMode() {
   const isMasc = activePreset === "masculine";
-  if (mumbleMode.active) {
+  if (mumbleMode.active && mumbleMode.mode !== "inderes_podcast") {
     mumbleMode.stop();
     speech.cancelSpeech();
     showLookToast?.(isMasc ? "😌 Pöhinä-tila pysäytetty" : "😌 Nalkutus-tila pysäytetty");
@@ -2348,12 +2371,52 @@ function toggleMumbleMode() {
   strata.abort();
   speech.cancelSpeech();
   highlightMoodPill("");
-  mumbleMode.start();
+  mumbleMode.start(null);
   showLookToast?.(
     isMasc
       ? (strataOnline ? "🕶️ Pöhinä-tila päällä (Strata-impro + FI)" : "🕶️ Pöhinä-tila päällä (loputon FI-rehvastelu)")
       : (strataOnline ? "😤 Nalkutus-tila päällä (Strata-impro + FI)" : "😤 Nalkutus-tila päällä (loputon FI-mutina)")
   );
+}
+
+async function toggleInderesPodcast() {
+  if (mumbleMode.active && mumbleMode.mode === "inderes_podcast") {
+    mumbleMode.stop();
+    speech.cancelSpeech();
+    showLookToast?.("🎙️ Inderes Podcast pysäytetty");
+    return;
+  }
+  stopReel();
+  if (visionActive) stopFaceMirror();
+  strata.abort();
+  speech.cancelSpeech();
+  highlightMoodPill("");
+
+  // Dress & switch into the Inderes CEO likeness with Inderes Podcast broadcast overlay!
+  if (activePreset !== "masculine") {
+    await loadPreset("masculine", { restoreSaved: false });
+  }
+  const ceoDna = ARCHETYPES.inderes_ceo(true);
+  ceoDna.branding = {
+    brand: "inderes",
+    showGarmentLogo: true,
+    showBackdropLogo: true,
+    showLowerThird: true,
+  };
+  avatar.applyCharacterDNA(ceoDna, { animated: false });
+  activeChatPersona = "inderes_podcast";
+  if (inputSystemPrompt) inputSystemPrompt.value = INDERES_PODCAST_CHAT_PROMPT_FI;
+  syncActiveGroup("[data-archetype]", "archetype", "inderes_ceo");
+  syncAllStudioUI(false);
+
+  // Override Broadcast HUD subtitle & ticker specifically for the Q4 losing-tech-company interview!
+  const subEl = document.getElementById("finance-hud-sub");
+  const tickEl = document.getElementById("finance-hud-ticker");
+  if (subEl) subEl.textContent = "Inderes Podcast · Q4 Tuloshaastattelu";
+  if (tickEl) tickEl.textContent = "NEXOAI  €0.42  -84.2%  (EBIT < 0)";
+
+  mumbleMode.start("inderes_podcast");
+  showLookToast?.("🎙️ Inderes Podcast LIVE · Narsistinen TJ studiossa!");
 }
 
 function startExpressionReel() {
@@ -2424,6 +2487,10 @@ document.querySelectorAll(".pill[data-demo]").forEach((btn) => {
     }
     if (demo === "mumble") {
       toggleMumbleMode();
+      return;
+    }
+    if (demo === "inderes_podcast") {
+      toggleInderesPodcast();
       return;
     }
     if (visionActive) stopFaceMirror();

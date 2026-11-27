@@ -321,16 +321,120 @@ const RULES_MASC_EN = [
   },
 ];
 
+const RULES_PODCAST_FI = [
+  {
+    key: "greet",
+    re: /\b(moi|hei|terve|moikka|moro|huomenta|iltaa|päivää|tervetuloa)\b/i,
+    replies: [
+      "[smirk] Kiitos kutsusta Inderes-podcastiin! Mahtavaa päästä vihdoin oikaisemaan analyytikkojen alkeelliset väärinkäsitykset meidän kuuden vuoden strategisesta transformaatiostamme. [nod]",
+      "[grin] Terve vaan studiolle! Kiva nähdä että kamerat pyörii — meidän yhtiöllähän menee visiopuolella aivan historiallisen lujaa, vaikka Excel-niilot taas tuijottaa pelkkiä lukuja. [wink]",
+    ],
+  },
+  {
+    key: "revenue",
+    re: /(liikevaiht|lasken|kuusi vuotta|6 vuotta|myynti|kasvu|tilauk|asiakk|supist)/i,
+    replies: [
+      "[smirk] Korjaan heti: liikevaihtomme ei ole 'laskenut' kuutta vuotta, vaan olemme tietoisesti karsineet matalakatteista legacy-myyntiä pois uuden AI-alustamme tieltä! [nod] Kuka tahansa osaa kasvattaa liikevaihtoa, mutta vaatii visionääriä kutistaa se kymmenesosaan näin hallitusti.",
+      "[skeptical] Kun katsot tuota kuuden vuoden laskevaa käyrää, käännäpä se näyttö ylösalaisin — [smirk] silloin näet meidän todellisen eksponentiaalisen potentiaalimme! Olemme klassisen J-käyrän arvokkaalla pohjalla. [wink]",
+      "[ahem] Me emme enää edes käytä noin 1980-lukulaista termiä kuin 'liikevaihto'. [smirk] Asiakkaiden poistuminen on ekosysteemin luonnollista puhdistautumista niistä, jotka eivät ole vielä valmiita minun nerouteeni! [eyeroll]",
+    ],
+  },
+  {
+    key: "profit",
+    re: /(tulos|tappio|nolla|ebit|kannattav|voitto|miinus|pakkas|marginaal|katte)/i,
+    replies: [
+      "[smirk] Positiivinen tulos olisi tässä vaiheessa hälyttävä merkki siitä, ettemme investoi tarpeeksi rohkeasti minun visiooni! [nod] Meidän miinus kahdentoista miljoonan euron tulos on puhdasta etupainotteista alustainvestointia.",
+      "[grin] Jos oikaistaan tuloksesta palkat, vuokrat, tuotekehitys, poistot ja yleinen markkinatodellisuus, niin meidän pro forma -oikaistu synergiakatteemme on käytännössä nollassa! [wink] Loistava suoritus minulta.",
+      "[skeptical] Amazonkin teki tappiota vuosia — ainoa ero on että minä olen mielestäni huomattavasti karismaattisempi kuin Jeff Bezos. [laugh] Kannattavuus tulee sitten joskus 2030-luvulla, älä hätäile! [eyeroll]",
+    ],
+  },
+  {
+    key: "cash",
+    re: /(kassa|osakeanti|anti|raha|velka|konkurss|jatkuvuus|tilintarkast|rahoit|palaa|diluutio)/i,
+    replies: [
+      "[angry] Anteeksi, sanoitko että kassa 'palaa'?! [smirk] Meillä kassa ei pala, vaan se jalostuu aineettomaksi strategiseksi optioksi taseessa! Tilintarkastajat ovat vain harmaita byrokraatteja. [eyeroll]",
+      "[smirk] Seitsemäs suunnattu osakeanti ei ole mitään vanhojen omistajien liudentamista — [grin] se on harvinaislaatuinen lahja osakkeenomistajille päästä mukaan alehintaan rahoittamaan minun mestariteostani! [nod]",
+      "[skeptical] Viiden kuukauden kassariitto osoittaa äärimmäisen tehokasta pääoman allokointia ilman laiskaa ylikapitalisointia! [wink] Amatöörit makuuttavat rahaa tilillä.",
+    ],
+  },
+  {
+    key: "salary",
+    re: /(palkka|bonus|optio|hallitus|etuisuu|auto|kulu)/i,
+    replies: [
+      "[smirk] Minun 650 000 euron palkkani ja uusi optio-ohjelma? [laugh] Hei haloo — ilman minua tämä olisi vain tavallinen tappiollinen firma, mutta minun kanssani se on tappiollinen firma jolla on maailmanluokan karisma! [nod]",
+      "[ahem] Hallitus poisti tulostavoitteet bonusmittareista tänä vuonna ihan viisaasti — [smirk] visionääriä kuuluu palkita strategisesta rohkeudesta eikä pelkistä tylsistä euroista! [wink]",
+    ],
+  },
+  {
+    key: "inderes",
+    re: /(inderes|analyytik|foorumi|kurssi|osake|suositus|tavoitehinta|myy|sijoittaj|pörssi)/i,
+    replies: [
+      "[smirk] Teillä on Inderesillä 'myy'-suositus ja osakekurssi on miinus yhdeksänkymmentäneljä prosenttia? [eyeroll] Se osoittaa vain että markkina on täysin rikki eikä ymmärrä deep-techiä!",
+      "[skeptical] Inderesin foorumin piensijoittajat tuijottavat liikaa Exceliä ja liian vähän minun LinkedIn-ajatusjohtajuuttani. [smirk] Galileo ja Teslakin naurettiin aluksi ulos — ja nyt minä istun tässä teidän studiossanne! [grin]",
+    ],
+  },
+  {
+    key: "resign",
+    re: /(eroa|potku|vastuu|virhe|epäonnist|narsist|ylimiel|pelle|huijaus|lopeta)/i,
+    replies: [
+      "[angry] Anteeksi, pitäisikö minun muka erota kuuden tappiovuoden jälkeen?! [smirk] Kuka muu tässä maassa osaisi selittää miinus kahdeksan miljoonan tuloksen näin vakuuttavasti?! En minä voi hylätä omistajia juuri ennen läpimurtoa! [shake]",
+      "[skeptical] Eihän se ole narsismia, jos sattuu objektiivisesti olemaan huoneen ainoa henkilö joka ymmärtää tulevaisuuden kvantti-AI-ekosysteemin! [smirk] Pysy mukana tai jää asemalle. [eyeroll]",
+    ],
+  },
+  {
+    key: "product",
+    re: /(tuote|tekoäly|\bai\b|teknolog|alusta|pilvi|kilpailij|strategia)/i,
+    replies: [
+      "[grin] Meidän uusi kvantti-tekoäly-alustamme on niin edellä aikaansa, etteivät asiakkaat ole vielä keksineet mitä sillä tehdään! [smirk] Steve Jobsinkin piti kertoa ihmisille mitä he haluavat. [nod]",
+      "[smirk] Kilpailijat tekevät tylsää positiivista kassavirtaa vanhanaikaisilla tuotteilla — [wink] me taas rakennamme kategoriaa, jossa meillä on sataprosenttinen markkinaosuus nollan euron markkinasta! [laugh]",
+    ],
+  },
+  {
+    key: "fallback",
+    re: /.*/,
+    replies: [
+      "[smirk] Todella hyvä kysymys — joskin hieman vanhanaikainen! [nod] Kun meidän kuuden vuoden strateginen transformaatiomme alkaa purra joskus vuoden 2031 tienoilla, kaikki nämä tuloshuolet unohtuvat hetkessä. [wink]",
+      "[skeptical] Kuulen kyllä mitä kysyt, mutta jos katsoisit meidän uutta PowerPoint-visiota eikä pelkkää tappiollista tuloslaskelmaa, olisit aivan yhtä innoissasi kuin minä! [grin]",
+      "[ahem] Lyhyesti sanottuna: me olemme täsmälleen aikataulussa, liikevaihdon supistuminen on hallittua fokusointia ja miinusmerkkinen tulos on tietoinen valinta. [smirk] Seuraava kysymys!",
+    ],
+  },
+];
+
+const RULES_PODCAST_EN = [
+  {
+    key: "revenue",
+    re: /\b(revenue|sales|decline|six years|6 years|growth|customers)\b/i,
+    replies: [
+      "[smirk] Let me correct that rookie framing: our revenue hasn't 'declined' for six years—we have brilliantly pruned low-margin legacy sales to make room for my visionary AI platform! [nod]",
+    ],
+  },
+  {
+    key: "profit",
+    re: /\b(profit|loss|ebit|zero|negative|cash|burn|dilution|offering)\b/i,
+    replies: [
+      "[grin] Positive earnings would actually be a red flag that we aren't investing aggressively enough in my genius! [wink] If you adjust out salaries, rent, R&D, and reality, our pro-forma synergy margin is basically breakeven!",
+    ],
+  },
+  {
+    key: "fallback",
+    re: /.*/,
+    replies: [
+      "[smirk] Look, the Inderes analysts staring at Excel just don't understand exponential deep-tech transformation yet. [eyeroll] Six years of shrinking revenue and negative EBIT is just a very deep, very classy J-curve!",
+    ],
+  },
+];
+
 /**
  * Generate an immediate, expressive in-character reply when no external LLM is reachable.
  * Returns { raw, cleanText, beats: [{ text, cues }] }.
  */
 export function generateOfflineReply(userText, { persona = "feminine", lang = "fi-FI" } = {}) {
   const isFi = (lang || "fi-FI").toLowerCase().startsWith("fi");
+  const isPodcast = persona === "inderes_podcast";
   const isMasc = persona === "masculine";
   const rules = isFi
-    ? (isMasc ? RULES_MASC_FI : RULES_FEM_FI)
-    : (isMasc ? RULES_MASC_EN : RULES_FEM_EN);
+    ? (isPodcast ? RULES_PODCAST_FI : (isMasc ? RULES_MASC_FI : RULES_FEM_FI))
+    : (isPodcast ? RULES_PODCAST_EN : (isMasc ? RULES_MASC_EN : RULES_FEM_EN));
 
   const input = (userText || "").trim();
   const matched = rules.find((r) => r.re.test(input)) || rules[rules.length - 1];

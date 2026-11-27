@@ -1085,6 +1085,180 @@ const MUMBLE_SYSTEM_PROMPT_MASC_FI = [
   "Jos repliikki on erityisen överi rehvastelu, paniikki kakkospuhelimesta tai ego-raivari, lisää loppuun yksi dramaattinen reaktiotagi: [manic] (omahyväinen naurahdus), [rage] (narsistinen ego-raivari), [doom] (vainoharhainen vakooja/vaimo-paniikki) tai [meltdown].",
 ].join(" ");
 
+// ---------------------------------------------------------------------------
+// Curated Finnish Inderes Podcast Corpus: Narcissistic Tech CEO Defending
+// 6 Consecutive Years of Declining Revenue & Negative Profit (< 0)
+// ---------------------------------------------------------------------------
+export const FINNISH_INDERES_PODCAST_BANK = [
+  // === REVENUE SPIN (6 vuoden liikevaihdon lasku = "hallittu strateginen transformaatio") ===
+  makeItem("revenue_spin", "smirk", "nodYes", [
+    ["Kiitos kutsusta Inderes-podcastiin! Ensinnäkin haluan korjata yhden alkeellisen väärinkäsityksen: meidän liikevaihtomme ei ole 'laskenut' kuutta vuotta putkeen.", ["smirk", "nod"]],
+    ["Me olemme tietoisesti, ja sanoisin jopa nerokkaasti, karsineet matalakatteista legacy-liikevaihtoa pois meidän tulevaisuuden AI-alustan tieltä.", ["wink", "ahem"]],
+  ]),
+  makeItem("revenue_spin", "smirk", "throatClear", [
+    ["Kuka tahansa keskinkertainen toimitusjohtaja osaa kasvattaa liikevaihtoa myymällä jotain mitä asiakkaat haluavat.", ["skeptical"]],
+    ["Vaatii todellista visionääriä kutistaa liikevaihto kymmenesosaan kuudessa vuodessa ja pitää silti näin vakuuttava pokerinaama!", ["smirk", "laugh"]],
+  ], "manic"),
+  makeItem("revenue_spin", "skeptical", "shakeNo", [
+    ["Kun te analyytikot tuijotatte tuota kuuden vuoden laskevaa liikevaihtokäyrää, te katsotte sitä täysin väärästä kulmasta.", ["skeptical", "shake"]],
+    ["Käännä se läppäri ylösalaisin — silloin näet meidän todellisen eksponentiaalisen potentiaalimme!", ["smirk", "wink"]],
+  ]),
+  makeItem("revenue_spin", "smirk", "nodYes", [
+    ["Kuuden vuoden liikevaihdon supistuminen on klassinen J-käyrä, vain hieman normaalia syvemmällä ja pidemmällä pohjakosketuksella.", ["smirk", "nod"]],
+    ["Kun tämä jousi lopulta laukeaa joskus vuoden 2032 paikkeilla, koko Helsingin pörssi hiljenee kunnioituksesta.", ["grin"]],
+  ]),
+  makeItem("revenue_spin", "thinking", "throatClear", [
+    ["Me emme edes halua kutsua sitä enää 'liikevaihdoksi', koska se on kovin teollinen 1980-luvun mittari.", ["skeptical", "ahem"]],
+    ["Me seuraamme sisäisesti 'visionäärisen ekosysteemin kypsyysindeksiä', ja siinä me olemme maailman huipulla — minun oman arvioni mukaan.", ["smirk", "nod"]],
+  ]),
+  makeItem("revenue_spin", "smirk", "eyeRoll", [
+    ["Jos kuuden vuoden takainen 48 miljoonan liikevaihto on tänään 4,2 miljoonaa, niin mietipä positiivisesti:", ["smirk"]],
+    ["Meidän organisaatiomme on nyt yli yhdeksänkymmentä prosenttia ketterämpi ja kevyempi skaalautumaan!", ["grin", "eyeroll"]],
+  ]),
+  makeItem("revenue_spin", "skeptical", "shakeNo", [
+    ["Olemme olleet strategisessa siirtymävaiheessa nyt tasan kaksikymmentäneljä kvartaalia peräkkäin, ja olen äärettömän ylpeä tästä johdonmukaisuudesta.", ["smirk", "nod"]],
+    ["Yksikään kilpailija ei ole pystynyt pitämään transformaatiovaihetta yhtä pitkään käynnissä!", ["laugh"]],
+  ], "manic"),
+  makeItem("revenue_spin", "smirk", "nodYes", [
+    ["Asiakkaiden poistuminen ei ole 'churnia', vaan luonnollista ekosysteemin puhdistautumista niistä asiakkaista jotka eivät vielä ole valmiita minun visiiooni.", ["smirk"]],
+    ["Laatu korvaa määrän — ja meillä on jäljellä kolme todella laadukasta pilottiasiakasta.", ["wink", "nod"]],
+  ]),
+  makeItem("revenue_spin", "skeptical", "sigh", [
+    ["Joka vuosi joku kysyy Inderesin foorumilla että missä ne tilaukset oikein viipyy.", ["skeptical", "sigh"]],
+    ["Hyvät ihmiset, meidän myyntisyklimme on vain... historiallisen kypsä! Seitsemän vuotta neuvotteluissa osoittaa syvää luottamusta.", ["smirk"]],
+  ]),
+
+  // === LOSS SPIN (Tulos alle 0 = "etupainotteinen alustainvestointi" & luova oikaistu EBITDA) ===
+  makeItem("loss_spin", "smirk", "nodYes", [
+    ["Tulos alle nollan? Anteeksi, mutta positiivinen liiketulos olisi tässä vaiheessa hälyttävä merkki siitä, ettemme investoi tarpeeksi rohkeasti tulevaisuuteen!", ["smirk", "nod"]],
+    ["Meidän miinus kahdentoista miljoonan euron EBIT on itse asiassa äärimmäisen kurinalainen tulevaisuusinvestointi.", ["wink"]],
+  ]),
+  makeItem("loss_spin", "grin", "throatClear", [
+    ["Kun me oikaistaan tuloksesta palkat, toimitilavuokrat, tuotekehitys, poistot, korot ja yleinen markkinatodellisuus...", ["thinking", "ahem"]],
+    ["...niin meidän pro forma -oikaistu synergiakatteemme on käytännössä nollan tuntumassa! Loistava suoritus minulta.", ["grin", "nod"]],
+  ], "manic"),
+  makeItem("loss_spin", "skeptical", "shakeNo", [
+    ["Kaikki aina jaksaa muistuttaa että 'tulos on pakkasella kuudetta vuotta'. No niin teki Amazonkin aikoinaan!", ["skeptical", "shake"]],
+    ["Ainoa ero on, että Amazonilla liikevaihto kasvoi — me taas teemme tämän vaikeamman kautta, ja minä olen mielestäni paljon karismaattisempi kuin Jeff Bezos.", ["smirk", "laugh"]],
+  ]),
+  makeItem("loss_spin", "smirk", "nodYes", [
+    ["Kassa ei meillä 'pala', vaan kassa 'jalostuu aineettomaksi strategiseksi optioksi' meidän taseen aktivoinneissa.", ["smirk", "nod"]],
+    ["Kirjanpitosäännöt vain laahaavat viisi vuotta minun ajatteluni perässä.", ["eyeroll"]],
+  ]),
+  makeItem("loss_spin", "skeptical", "throatClear", [
+    ["Sanoit että liikevoittoprosenttimme on miinus kaksisataa neljäkymmentä prosenttia? Minä katson mieluummin suuntaa:", ["skeptical", "ahem"]],
+    ["Tappio pieneni euromääräisesti, koska myyntikin loppui melkein kokonaan! Sitä kutsutaan kulukuriksi.", ["smirk", "wink"]],
+  ], "manic"),
+  makeItem("loss_spin", "smirk", "nodYes", [
+    ["Me tavoittelemme positiivista kassavirtaa heti kun globaali makrotalous, korkoympäristö, valuuttakurssit ja planeettojen asento normalisoituvat.", ["smirk"]],
+    ["Siihen asti keskitymme olennaiseen eli uuden brändivideon kuvaamiseen ja minun keynote-kiertueeseeni.", ["grin", "nod"]],
+  ]),
+  makeItem("loss_spin", "thinking", "sigh", [
+    ["Jos olisimme halunneet tehdä tylsää voittoa, olisimme perustaneet leipomon emmekä kvantti-tekoäly-pilviekosysteemiä.", ["skeptical", "sigh"]],
+    ["Sijoittajat maksavat unelmasta — ja kukaan ei myy yhtä kallista unelmaa kuin minä!", ["smirk", "wink"]],
+  ]),
+  makeItem("loss_spin", "smirk", "nodYes", [
+    ["Kyllä, teimme taas kolmannen suunnatun osakeannin kahdentoista kuukauden sisään.", ["smirk", "ahem"]],
+    ["En kutsuisi sitä vanhojen omistajien liudentamiseksi, vaan harvinaislaatuiseksi tilaisuudeksi osallistua minun mestariteokseni rahoittamiseen uudelleen ja uudelleen!", ["grin"]],
+  ]),
+  makeItem("loss_spin", "skeptical", "shakeNo", [
+    ["Kannattavuus on yliarvostettu vanhan talouden pakkomielle.", ["skeptical", "shake"]],
+    ["Tärkeintä on että meidän uusi PowerPoint-strategiakalvo 2029 näyttää aivan hävyttömän hyvältä tässä studiovalossa.", ["smirk", "wink"]],
+  ]),
+
+  // === EGO GASLIGHT (Analyytikon, foorumin ja sijoittajien narsistinen gaslightaus) ===
+  makeItem("ego_gaslight", "skeptical", "eyeRoll", [
+    ["Arvostan todella paljon teidän työtänne täällä Inderesillä, mutta tuo kysymys kassavirrasta paljastaa ettet oikeasti ymmärrä modernia deep-techiä.", ["skeptical", "eyeroll"]],
+    ["Ehkä käydään tämä läpi hitaammin kameroiden sammuttua, niin pysyt kärryillä.", ["smirk"]],
+  ]),
+  makeItem("ego_gaslight", "smirk", "throatClear", [
+    ["Inderesin keskustelufoorumilla joku anonyymi nimimerkki kehtasi kyseenalaistaa minun kuudensadantuhannen euron vuosipalkkani.", ["skeptical", "ahem"]],
+    ["Hei haloo: ilman minua tämä olisi pelkkä tappiollinen firma! Minun kanssani se on sentään tappiollinen firma jolla on huikea karisma!", ["laugh", "nod"]],
+  ], "manic"),
+  makeItem("ego_gaslight", "smirk", "nodYes", [
+    ["Osakekurssi on laskenut yhdeksänkymmentäneljä prosenttia listautumisesta, ja tiedätkö mitä se kertoo?", ["curious"]],
+    ["Se kertoo siitä, että markkina on täysin rikki ja kyvytön hinnoittelemaan minun tasoistani johtajuutta!", ["smirk", "shake"]],
+  ]),
+  makeItem("ego_gaslight", "skeptical", "eyeRoll", [
+    ["Teillä on Inderesillä 'myy'-suositus ja tavoitehinta nolla pilkku kaksi euroa? Oikeastaan otan sen kohteliaisuutena.", ["smirk", "eyeroll"]],
+    ["Kaikki historian suurimmat nerot on aluksi väärinymmärretty — Galileo, Tesla, ja nyt minä tässä teidän podcast-sohvallanne.", ["grin", "nod"]],
+  ], "manic"),
+  makeItem("ego_gaslight", "smirk", "throatClear", [
+    ["Hallitus myönsi minulle juuri uuden miljoonan kappaleen optio-ohjelman sitouttamistarkoituksessa.", ["smirk", "ahem"]],
+    ["Toki tulostavoitteet poistettiin mittareista tänä vuonna, koska haluamme palkita strategisen rohkeuden eikä pelkkiä tylsiä lukuja.", ["wink", "nod"]],
+  ]),
+  makeItem("ego_gaslight", "skeptical", "shakeNo", [
+    ["Kun minä astun aamulla toimistolle tässä merinovillapoolossa, minä tunnen miten koko organisaation älykkyysosamäärä nousee kolmekymmentä pistettä.", ["smirk"]],
+    ["Jos luvut eivät vielä näytä sitä, syy on puhtaasti myyntitiimin puutteellisessa kunnianhimossa.", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("ego_gaslight", "smirk", "nodYes", [
+    ["En ole myynyt yhtäkään omaa osakettani tänä vuonna — lähinnä siksi ettei niille löydy ostajaa, mutta kutsun sitä silti vankkumattomaksi sitoutumiseksi!", ["smirk", "laugh"]],
+    ["Skin in the game, niinhän te analyytikot sanotte.", ["wink"]],
+  ]),
+  makeItem("ego_gaslight", "thinking", "throatClear", [
+    ["Me julkaisimme juuri neljäkymmentäkuusi LinkedIn-postausta tekoälyvisiostamme tässä kvartaalissa.", ["smirk", "nod"]],
+    ["Jos sijoittajat eivät osaa arvostaa sitä yhtä korkealle kuin jotain vanhanaikaista voittoa, niin se on heidän tappionsa — kirjaimellisesti.", ["grin", "eyeroll"]],
+  ]),
+
+  // === PODCAST RAGE (Kun analyytikko kaivaa faktat ja tilintarkastuskertomuksen esiin!) ===
+  makeItem("podcast_rage", "angry", "shakeNo", [
+    ["Anteeksi, luitko sinä juuri ääneen tilintarkastajan huomautuksen 'toiminnan jatkuvuuden merkittävästä epävarmuudesta'?!", ["surprised", "angry"]],
+    ["Tilintarkastajat ovat harmaita byrokraatteja jotka eivät tunnistaisi uutta kymmenen miljardin disruptiota vaikka se seisoisi heidän edessään kultaisissa silmälaseissa!", ["angry", "shake"]],
+  ], "rage"),
+  makeItem("podcast_rage", "angry", "eyeRoll", [
+    ["Taas se sama väsynyt kysymys: 'milloin käänne näkyy numeroissa?' Kuuntele nyt tarkasti!", ["angry"]],
+    ["Käänne on jo tapahtunut minun päässäni — ja todellisuus seuraa yleensä minua muutaman vuoden viiveellä!", ["smirk", "eyeroll"]],
+  ], "manic"),
+  makeItem("podcast_rage", "angry", "shakeNo", [
+    ["Sanoitko sinä että kassa riittää nykyisellä kulutahdilla enää viisi kuukautta?!", ["surprised", "angry"]],
+    ["Minä kutsun sitä äärimmäisen tehokkaaksi pääoman allokoinniksi ilman laiskaa ylikapitalisointia! Me emme makuuta rahaa pankkitilillä kuten jotkut amatöörit!", ["angry"]],
+  ], "rage"),
+  makeItem("podcast_rage", "angry", "throatClear", [
+    ["Jos yksikään piensijoittaja vielä kysyy miksi kuuden vuoden takaisesta ohjeistuksesta ollaan yhdeksänkymmentäkahdeksan prosenttia jäljessä...", ["angry", "ahem"]],
+    ["...niin muistutan että ohjeistus oli 'tavoitetila', ei mikään lupaus! Visionääriä ei voi sitoa kalenteriin!", ["angry", "shake"]],
+  ], "meltdown"),
+  makeItem("podcast_rage", "angry", "shakeNo", [
+    ["Anteeksi, pitäisikö minun muka erota kuuden tappiovuoden jälkeen?!", ["surprised", "angry"]],
+    ["Kuka muu maailmassa osaisi selittää miinus kahdeksan miljoonan tuloksen näin inspiroivasti ja pokkana?! En minä voi hylätä sijoittajia juuri ennen suurta läpimurtoa!", ["smirk", "laugh"]],
+  ], "rage"),
+  makeItem("podcast_rage", "skeptical", "eyeRoll", [
+    ["Ai että meidän tuote ei muka ratkaise mitään todellista asiakasongelmaa?!", ["angry"]],
+    ["Steve Jobsinkin sanottiin olevan väärässä! Minä en kysy asiakkailta mitä he haluavat — minä kerron heille mitä heidän pitäisi ostaa, ja jos he eivät osta, vika on heissä!", ["angry", "eyeroll"]],
+  ], "meltdown"),
+];
+
+const STRATA_TOPICS_PODCAST_FI = [
+  "kuusi vuotta putkeen laskenut liikevaihto selitettynä 'nerokkaana strategisen fokuksen terävöittämisenä'",
+  "paksu punainen liiketulos alle nollan selitettynä 'etupainotteisena maailmanluokan AI-alustainvestointina'",
+  "luova 'pro forma -oikaistu synergiakate', josta on poistettu palkat, vuokrat, tuotekehitys ja todellisuus",
+  "seitsemäs suunnattu osakeanti kutsuttuna 'ainutlaatuiseksi lahjaksi omistajille' eikä diluutioksi",
+  "Inderes-analyytikon 'Myy'-suosituksen ja 0,20€ tavoitehinnan vähättely ja gaslightaus",
+  "tilintarkastajan huomautus toiminnan jatkuvuudesta ja kassan riittävyys enää muutamaksi kuukaudeksi",
+  "toimitusjohtajan 650 000 € palkka ja uusi optio-ohjelma samalla kun osakekurssi on -94%",
+  "asiakkaiden kaikkoaminen selitettynä 'ekosysteemin luonnollisena puhdistautumisena vanhanaikaisista asiakkaista'",
+  "kuusi vuotta jatkunut 'strateginen siirtymävaihe' ja J-käyrän pohjakosketus kohti vuotta 2032",
+  "vertailu Amazoniin, Steve Jobsiin ja Elon Muskiin huolimatta 4 miljoonan supistuvasta liikevaihdosta",
+  "Inderesin keskustelufoorumin piensijoittajien haukkuminen lyhytnäköisiksi Excel-tuijottajiksi",
+  "kymmenet LinkedIn-ajatusjohtajuuspostaukset ja PowerPoint-strategiakalvot korvikkeena oikeille tilauksille",
+];
+
+const STRATA_ANGLES_PODCAST_FI = [
+  { key: "revenue_spin", desc: "yli-itsevarma narsistinen tech-toimitusjohtaja Inderes-podcastissa selittelee 6 vuoden liikevaihdon laskua nerokkaaksi strategiaksi", linger: "smirk", post: "nodYes" },
+  { key: "loss_spin", desc: "harhainen pörssiyhtiön toimitusjohtaja puolustelee pakkasella olevaa tulosta (< 0€) ja luovaa oikaistua EBITDA-lukua", linger: "smirk", post: "throatClear" },
+  { key: "ego_gaslight", desc: "ylimielinen toimitusjohtaja gaslightaa Inderesin analyytikkoa ja piensijoittajia ylistäen omaa nerouttaan", linger: "skeptical", post: "eyeRoll" },
+  { key: "podcast_rage", desc: "narsistinen toimitusjohtaja kimpaantuu studiossa kun analyytikko mainitsee kassan palamisen, osakeannin tai tilintarkastajan varoituksen (lisää loppuun [rage] tai [manic])", linger: "angry", post: "shakeNo" },
+];
+
+export const MUMBLE_SYSTEM_PROMPT_PODCAST_FI = [
+  "Olet hilpeän narsistinen, täysin todellisuudesta irtaantunut suomalaisen pörssilistatun teknologiayhtiön toimitusjohtaja vieraana Inderes-podcastissa (Q4-tuloshaastattelu).",
+  "Yhtiösi liikevaihto on laskenut tasan KUUSI VUOTTA PUTKEEN ja tulos on tukevasti ALLE NOLLAN (syvästi tappiollinen), kassa hupenee ja osakekurssi on romahtanut — mutta olet järkkymättömän vakuuttunut omasta visionäärisestä neroudestasi.",
+  "Puolusta yhtiötäsi pokkana konsultti- ja pörssijargonilla (esim. 'hallittu strateginen transformaatio', 'legacy-liikevaihdon karsiminen', 'etupainotteinen alustainvestointi', 'oikaistu pro forma -synergiakate', 'J-käyrä', 'markkina ei vain ymmärrä minun visiotani') ja aliarvioi kevyesti analyytikkoa sekä Inderesin foorumia.",
+  "Puhu aidolla, nasevalla, ylimielisen hurmaavalla puhutulla suomen kielellä (1–2 lyhyttä lausetta, ei markdownia eikä lainausmerkkejä ympärille).",
+  "Lisää 1–2 ilmaisu- tai eletagia lauseiden alkuun tai loppuun käyttäen VAIN näitä tarkkoja hakasulkutageja:",
+  "[smirk], [grin], [laugh], [wink], [skeptical], [angry], [surprised], [curious], [nod], [ahem], [eyeroll], [shake], [sigh].",
+  "Jos repliikki on erityisen röyhkeä ego-puolustus tai kimpaantuminen luvuista, lisää loppuun [manic], [rage] tai [meltdown].",
+].join(" ");
+
 const EXTREME_BY_CATEGORY = {
   // Feminine categories
   worry: ["doom", "meltdown", "rage"],
@@ -1096,6 +1270,11 @@ const EXTREME_BY_CATEGORY = {
   spies: ["manic", "doom", "manic", "scare"],
   career: ["manic", "rage", "meltdown"],
   ego_rage: ["rage", "meltdown"],
+  // Inderes Podcast Narcissistic CEO categories
+  revenue_spin: ["manic"],
+  loss_spin: ["manic", "rage"],
+  ego_gaslight: ["manic", "rage"],
+  podcast_rage: ["rage", "meltdown"],
 };
 const EXTREME_LABELS = {
   scare: "👹 Scare!",
@@ -1137,6 +1316,7 @@ export class MumbleModeController {
     this.onStateChange = onStateChange || (() => {});
 
     this.active = false;
+    this.mode = null; // null (auto by persona) | "inderes_podcast"
     this._runId = 0;
     this._pauseTimer = null;
     this._fallbackSpeakTimer = null;
@@ -1149,24 +1329,33 @@ export class MumbleModeController {
     this._bags = {
       worry: [], anger: [], punchline: [],
       stocks: [], spies: [], career: [],
+      revenue_spin: [], loss_spin: [], ego_gaslight: [], podcast_rage: [],
     };
     this._categoryCycleFem = [];
     this._categoryCycleMasc = [];
+    this._categoryCyclePodcast = [];
     this._topicBagFem = [];
     this._topicBagMasc = [];
+    this._topicBagPodcast = [];
     this._recentLines = [];
     this._turnCount = 0;
     this._strataAbort = null;
     this._savedLang = null;
   }
 
-  _isMasculine() {
-    return this.getPersona() === "masculine";
+  _isPodcast() {
+    return this.mode === "inderes_podcast";
   }
 
-  start() {
-    if (this.active) return;
+  _isMasculine() {
+    return this._isPodcast() || this.getPersona() === "masculine";
+  }
+
+  start(mode = null) {
+    if (this.active && this.mode === mode) return;
+    if (this.active) this.stop({ silent: true });
     this.active = true;
+    this.mode = mode;
     this._runId += 1;
     this._turnCount = 0;
     this._awaitingSpeechEnd = false;
@@ -1181,9 +1370,14 @@ export class MumbleModeController {
       this._savedLang = null;
     }
 
+    const isPodcast = this._isPodcast();
     const isMasc = this._isMasculine();
-    this.onStateChange(true);
-    this.onStatus(isMasc ? "🕶️ Pöhinä-tila päällä · Rehvastelee itsekseen..." : "😤 Nalkutus-tila päällä · Mutisee itsekseen...");
+    this.onStateChange(true, this.mode);
+    this.onStatus(
+      isPodcast
+        ? "🎙️ Inderes Podcast · Narsistinen toimitusjohtaja puolustaa tulosta..."
+        : (isMasc ? "🕶️ Pöhinä-tila päällä · Rehvastelee itsekseen..." : "😤 Nalkutus-tila päällä · Mutisee itsekseen...")
+    );
     this.avatar.setMood(isMasc ? "smirk" : "skeptical");
     const runId = this._runId;
     this._pauseTimer = setTimeout(() => {
@@ -1196,6 +1390,7 @@ export class MumbleModeController {
   stop({ silent = false } = {}) {
     if (!this.active) return;
     this.active = false;
+    this.mode = null;
     this._runId += 1;
     this._awaitingSpeechEnd = false;
     this._clearTimers();
@@ -1207,16 +1402,16 @@ export class MumbleModeController {
       this.speech.setLanguage(this._savedLang);
       this._savedLang = null;
     }
-    this.onStateChange(false);
+    this.onStateChange(false, null);
     if (!silent) {
       this.avatar.setMood("neutral");
       this.onStatus("Idle · Ready to chat");
     }
   }
 
-  toggle() {
-    if (this.active) this.stop();
-    else this.start();
+  toggle(mode = null) {
+    if (this.active && this.mode === mode) this.stop();
+    else this.start(mode);
     return this.active;
   }
 
@@ -1246,7 +1441,13 @@ export class MumbleModeController {
     }
   }
 
-  _nextCategory(isMasc) {
+  _nextCategory(isMasc, isPodcast) {
+    if (isPodcast) {
+      if (!this._categoryCyclePodcast.length) {
+        this._categoryCyclePodcast = shuffleArray(["revenue_spin", "loss_spin", "ego_gaslight", "revenue_spin", "loss_spin", "podcast_rage"]);
+      }
+      return this._categoryCyclePodcast.pop();
+    }
     if (isMasc) {
       if (!this._categoryCycleMasc.length) {
         this._categoryCycleMasc = shuffleArray(["stocks", "spies", "career"]);
@@ -1259,16 +1460,24 @@ export class MumbleModeController {
     return this._categoryCycleFem.pop();
   }
 
-  _drawCuratedItem(isMasc) {
-    const cat = this._nextCategory(isMasc);
-    const bank = isMasc ? FINNISH_MUMBLE_MASC_BANK : FINNISH_MUMBLE_BANK;
+  _drawCuratedItem(isMasc, isPodcast) {
+    // Open the podcast cleanly with the signature 6-year revenue / negative profit defense on turn 1!
+    if (isPodcast && this._turnCount === 1) {
+      return FINNISH_INDERES_PODCAST_BANK[0];
+    }
+    const cat = this._nextCategory(isMasc, isPodcast);
+    const bank = isPodcast ? FINNISH_INDERES_PODCAST_BANK : (isMasc ? FINNISH_MUMBLE_MASC_BANK : FINNISH_MUMBLE_BANK);
     if (!this._bags[cat].length) {
       this._bags[cat] = shuffleArray(bank.filter((it) => it.category === cat));
     }
     return this._bags[cat].pop();
   }
 
-  _drawTopic(isMasc) {
+  _drawTopic(isMasc, isPodcast) {
+    if (isPodcast) {
+      if (!this._topicBagPodcast.length) this._topicBagPodcast = shuffleArray(STRATA_TOPICS_PODCAST_FI);
+      return this._topicBagPodcast.pop();
+    }
     if (isMasc) {
       if (!this._topicBagMasc.length) this._topicBagMasc = shuffleArray(STRATA_TOPICS_MASC_FI);
       return this._topicBagMasc.pop();
@@ -1277,18 +1486,20 @@ export class MumbleModeController {
     return this._topicBagFem.pop();
   }
 
-  async _tryStrataImprovise(runId, isMasc) {
+  async _tryStrataImprovise(runId, isMasc, isPodcast) {
     if (!this.isStrataOnline() || !this.strata?.completeOnce) return null;
-    const topic = this._drawTopic(isMasc);
-    const angles = isMasc ? STRATA_ANGLES_MASC_FI : STRATA_ANGLES_FI;
-    const sysPrompt = isMasc ? MUMBLE_SYSTEM_PROMPT_MASC_FI : MUMBLE_SYSTEM_PROMPT_FI;
+    const topic = this._drawTopic(isMasc, isPodcast);
+    const angles = isPodcast ? STRATA_ANGLES_PODCAST_FI : (isMasc ? STRATA_ANGLES_MASC_FI : STRATA_ANGLES_FI);
+    const sysPrompt = isPodcast ? MUMBLE_SYSTEM_PROMPT_PODCAST_FI : (isMasc ? MUMBLE_SYSTEM_PROMPT_MASC_FI : MUMBLE_SYSTEM_PROMPT_FI);
     const angle = angles[Math.floor(Math.random() * angles.length)];
     const recentHint = this._recentLines.length
       ? `Älä toista näitä aiempia repliikkejä:\n- ${this._recentLines.slice(-5).join("\n- ")}\n`
       : "";
-    const userPrompt = isMasc
-      ? `${recentHint}Rehvastele uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`
-      : `${recentHint}Mutise uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`;
+    const userPrompt = isPodcast
+      ? `${recentHint}Puolusta ylimielisen narsistisesti tappiollista teknologiayhtiötäsi Inderes-podcastissa (1–2 lyhyttä lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`
+      : (isMasc
+        ? `${recentHint}Rehvastele uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`
+        : `${recentHint}Mutise uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`);
 
     const ac = new AbortController();
     this._strataAbort = ac;
@@ -1367,20 +1578,25 @@ export class MumbleModeController {
   async _nextUtterance(runId) {
     if (!this.active || this._runId !== runId) return;
 
+    const isPodcast = this._isPodcast();
     const isMasc = this._isMasculine();
     this._turnCount += 1;
     let item = null;
 
     // When Strata is online, improvise live (~78% Strata + ~22% curated mix for maximum punch & zero lag)
-    const useStrata = this.isStrataOnline() && (this._turnCount === 1 || Math.random() < 0.78);
+    const useStrata = this.isStrataOnline() && (isPodcast ? (this._turnCount > 1 && Math.random() < 0.72) : (this._turnCount === 1 || Math.random() < 0.78));
     if (useStrata) {
-      this.onStatus(isMasc ? "🕶️ Pöhinä-tila · Improvisoi Stratalla..." : "😤 Nalkutus-tila · Improvisoi Stratalla...");
-      item = await this._tryStrataImprovise(runId, isMasc);
+      this.onStatus(
+        isPodcast
+          ? "🎙️ Inderes Podcast · Improvisoi Stratalla..."
+          : (isMasc ? "🕶️ Pöhinä-tila · Improvisoi Stratalla..." : "😤 Nalkutus-tila · Improvisoi Stratalla...")
+      );
+      item = await this._tryStrataImprovise(runId, isMasc, isPodcast);
       if (!this.active || this._runId !== runId) return;
     }
 
     if (!item) {
-      item = { ...this._drawCuratedItem(isMasc), source: "local" };
+      item = { ...this._drawCuratedItem(isMasc, isPodcast), source: "local" };
     }
 
     const fullText = item.beats.map((b) => b.text).join(" ");
@@ -1392,7 +1608,7 @@ export class MumbleModeController {
 
     // Mix extreme cinematic reactions naturally (~every 2–3 remarks, or whenever explicitly tagged!)
     let extreme = item.extremeGesture || null;
-    if (!extreme && this._turnsSinceExtreme >= 2 && Math.random() < 0.55) {
+    if (!extreme && this._turnsSinceExtreme >= 2 && Math.random() < (isPodcast ? 0.35 : 0.55)) {
       const pool = EXTREME_BY_CATEGORY[item.category] || (isMasc ? EXTREME_BY_CATEGORY.stocks : EXTREME_BY_CATEGORY.combo);
       extreme = pool[Math.floor(Math.random() * pool.length)];
     } else if (extreme && this._turnsSinceExtreme === 0 && Math.random() < 0.45) {
@@ -1402,13 +1618,15 @@ export class MumbleModeController {
     this._currentExtremeGesture = extreme;
     this._turnsSinceExtreme = extreme ? 0 : (this._turnsSinceExtreme + 1);
 
-    const srcBadge = item.source === "strata" ? "Strata improv" : (isMasc ? "FI pöhinä" : "FI mutina");
-    const catEmoji = isMasc
-      ? (item.category === "stocks" ? "📈" : item.category === "spies" ? "🕵️" : "💼")
-      : (item.category === "worry" ? "😟" : item.category === "anger" ? "😤" : "😏");
-    const modeName = isMasc ? "Pöhinä-tila" : "Nalkutus-tila";
+    const srcBadge = item.source === "strata" ? "Strata improv" : (isPodcast ? "Inderes Podcast" : (isMasc ? "FI pöhinä" : "FI mutina"));
+    const catEmoji = isPodcast
+      ? (item.category === "revenue_spin" ? "📉" : item.category === "loss_spin" ? "🔥" : item.category === "podcast_rage" ? "🤬" : "🎙️")
+      : (isMasc
+        ? (item.category === "stocks" ? "📈" : item.category === "spies" ? "🕵️" : "💼")
+        : (item.category === "worry" ? "😟" : item.category === "anger" ? "😤" : "😏"));
+    const modeName = isPodcast ? "Inderes Podcast" : (isMasc ? "Pöhinä-tila" : "Nalkutus-tila");
     this.onStatus(`${catEmoji} ${modeName} (${srcBadge})`);
-    this.onAppendBubble(fullText, { category: item.category, source: item.source, persona: isMasc ? "masculine" : "feminine", emoji: catEmoji });
+    this.onAppendBubble(fullText, { category: item.category, source: item.source, persona: isPodcast ? "inderes_podcast" : (isMasc ? "masculine" : "feminine"), emoji: catEmoji });
 
     // Enqueue each beat with its synchronized facial expression & gesture cues
     this._awaitingSpeechEnd = true;
@@ -1455,7 +1673,7 @@ export class MumbleModeController {
     if (extreme) {
       // Fire full extreme cinematic reaction (lighting + lunge/recoil + extreme morphs + stinger!)
       const label = EXTREME_LABELS[extreme] || extreme;
-      const modeName = this._isMasculine() ? "🕶️ Pöhinä-tila" : "😤 Nalkutus-tila";
+      const modeName = this._isPodcast() ? "🎙️ Inderes Podcast" : (this._isMasculine() ? "🕶️ Pöhinä-tila" : "😤 Nalkutus-tila");
       this.onStatus(`${modeName} · ${label}`);
       this.avatar.triggerGesture(extreme, { withSound: true, duringSpeech: false });
 
