@@ -2474,7 +2474,7 @@ def build_bust_garment(col_avatar):
     mesh = bpy.data.meshes.new("Avatar_Garment_Mesh")
     bm.to_mesh(mesh)
     bm.free()
-    obj = bpy.data.objects.new("Avatar_Garment", mesh)
+    obj = bpy.data.objects.new(ana.GARMENT_STYLES["sweater"], mesh)
     col_avatar.objects.link(obj)
     sol = obj.modifiers.new("Solidify", 'SOLIDIFY')
     sol.thickness = 0.0036
@@ -2483,6 +2483,222 @@ def build_bust_garment(col_avatar):
     sub.levels = 1
     sub.render_levels = 1
     return obj
+
+
+# ---------------------------------------------------------------------------
+# 8B. More garments: T-shirt, turtleneck, hoodie, leather jacket
+# ---------------------------------------------------------------------------
+# All are shells over the bust like the sweater above, described on a grid: around the body (theta)
+# by height (rt = 0 just below the bust's lower edge .. 1 at the garment's neckline). Only the top
+# few centimetres of chest and shoulders are in view, so a garment's character is its neckline,
+# collar, thickness and material. Material slots: 0 = the garment's own fabric, 1 / 2 = extras
+# (generate_textures.build_and_assign_materials).
+_BUST_KNOTS_V = np.array([0.00, 0.12, 0.22, 0.30, 0.38, 0.50, 0.64, 0.79, 0.90, 1.00])
+
+
+def _bust_grid(theta, rt, neckline):
+    """
+    Bust surface under a garment: points and outward unit normals for grids `theta` and `rt`
+    (same shape). neckline(|theta|) is the height where the garment ends at the top.
+    """
+    knots_z = np.array([ana.BUST_BOT_Z, ana.NECK_BASE_Z, -0.090, -0.072, -0.048, -0.014, 0.021, 0.066, 0.106, ana.HEAD_TOP_Z])
+    z = (ana.BUST_BOT_Z - 0.004) * (1.0 - rt) + neckline(np.abs(theta)) * rt
+    x, y, zz = ana.evaluate_head_surface(theta, np.interp(z, knots_z, _BUST_KNOTS_V))
+    pts = np.stack([x, y, zz], axis=-1)
+    normals = np.cross(np.gradient(pts, axis=1), np.gradient(pts, axis=0))
+    normals /= np.maximum(np.linalg.norm(normals, axis=-1, keepdims=True), 1e-12)
+    # Outward = away from the body's vertical axis
+    radial = np.stack([pts[..., 0], pts[..., 1] - 0.01, np.zeros_like(pts[..., 0])], axis=-1)
+    flip = np.sign(np.sum(normals * radial, axis=-1, keepdims=True))
+    return pts, normals * np.where(flip == 0.0, 1.0, flip)
+
+
+def _emit_grid(bm, uv_layer, pts, material, uv_scale=(4.0, 1.6), keep=None, closed=False):
+    """
+    Quads for a (rows, cols, 3) grid of points; `closed` joins the last column back to the first.
+    keep: optional (rows, cols) mask of the quads to emit. uv_scale: texture repeats across / up the grid.
+    """
+    n_rows, n_cols = pts.shape[:2]
+    verts = [[bm.verts.new(Vector(pts[ir, ic])) for ic in range(n_cols)] for ir in range(n_rows)]
+    for ir in range(n_rows - 1):
+        for ic in range(n_cols if closed else n_cols - 1):
+            if keep is not None and not keep[ir, ic]:
+                continue
+            icn = (ic + 1) % n_cols
+            f = bm.faces.new((verts[ir][ic], verts[ir][icn], verts[ir + 1][icn], verts[ir + 1][ic]))
+            f.smooth = True
+            f.material_index = material
+            u0, u1 = (ic / n_cols) * uv_scale[0], ((ic + 1) / n_cols) * uv_scale[0]
+            v0, v1 = (ir / n_rows) * uv_scale[1], ((ir + 1) / n_rows) * uv_scale[1]
+            for loop, co in zip(f.loops, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]):
+                loop[uv_layer].uv = co
+    return verts
+
+
+def _cloth_folds(theta, rt, depth):
+    """Soft folds that die out toward the neckline."""
+    return depth * (np.sin(theta * 5.0 + rt * 3.8) + 0.65 * np.cos(theta * 9.0 - rt * 2.4)) * (1.0 - rt) * ana.smoothstep(0.05, 0.45, rt)
+
+
+def _ring_grid(n_rows, n_cols=96):
+    theta = np.linspace(-math.pi, math.pi, n_cols, endpoint=False)
+    rt = np.linspace(0.0, 1.0, n_rows)
+    return np.meshgrid(theta, rt)
+
+
+def _finish_garment(col_avatar, bm, key, thickness):
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    name = ana.GARMENT_STYLES[key]
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    col_avatar.objects.link(obj)
+    sol = obj.modifiers.new("Solidify", 'SOLIDIFY')
+    sol.thickness = thickness
+    sol.offset = -1.0
+    sub = obj.modifiers.new("Subsurf", 'SUBSURF')
+    sub.levels = 1
+    sub.render_levels = 1
+    obj.hide_viewport = True
+    obj.hide_render = True
+    return obj
+
+
+def _tee_neckline(ath):
+    # A crew neck a touch lower and wider than the sweater's
+    return -0.171 * ana.smoothstep(1.35, 0.0, ath) - 0.142 * ana.smoothstep(0.0, 1.35, ath)
+
+
+def _tee_shell(bm, uv_layer, material):
+    """Thin jersey with a narrow ribbed neckband."""
+    theta, rt = _ring_grid(28)
+    pts, normals = _bust_grid(theta, rt, _tee_neckline)
+    off = 0.0028 + 0.0013 * np.exp(-0.5 * (((rt - 0.955) / 0.030) ** 2)) + _cloth_folds(theta, rt, 0.0011)
+    _emit_grid(bm, uv_layer, pts + normals * off[..., None], material, closed=True)
+
+
+def build_tee(col_avatar):
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    _tee_shell(bm, uv_layer, 0)
+    return _finish_garment(col_avatar, bm, "tee", 0.0022)
+
+
+def build_turtleneck(col_avatar):
+    """The knit continued up the neck and folded over on itself at the top."""
+    def neckline(ath):
+        return -0.113 * ana.smoothstep(1.35, 0.0, ath) - 0.104 * ana.smoothstep(0.0, 1.35, ath)
+
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    theta, rt = _ring_grid(40)
+    pts, normals = _bust_grid(theta, rt, neckline)
+    z = pts[..., 2]
+    top = neckline(np.abs(theta))
+    on_neck = ana.smoothstep(ana.NECK_BASE_Z - 0.012, ana.NECK_BASE_Z + 0.006, z)
+    # Folded cuff over the top 26 mm: double thickness, rounded where it turns over
+    cuff = ana.smoothstep(top - 0.030, top - 0.024, z) * (0.55 + 0.45 * np.sqrt(np.clip((top - z) / 0.006, 0.0, 1.0)))
+    off = (0.0042 * (1.0 - on_neck) + 0.0034 * on_neck + 0.0030 * cuff
+           + _cloth_folds(theta, np.clip(rt * 1.6, 0.0, 1.0), 0.0015) * (1.0 - on_neck))
+    _emit_grid(bm, uv_layer, pts + normals * off[..., None], 0, uv_scale=(4.0, 2.4), closed=True)
+    return _finish_garment(col_avatar, bm, "turtleneck", 0.0034)
+
+
+def build_hoodie(col_avatar):
+    """Thick fleece, the hood lying in a roll around the back of the neck, two drawstrings in front."""
+    def neckline(ath):
+        return -0.168 * ana.smoothstep(1.20, 0.0, ath) - 0.136 * ana.smoothstep(0.0, 1.20, ath)
+
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    theta, rt = _ring_grid(30)
+    ath = np.abs(theta)
+    pts, normals = _bust_grid(theta, rt, neckline)
+    behind = ana.smoothstep(0.75, 2.0, ath)
+    hood = behind * np.exp(-0.5 * (((rt - 0.80) / 0.17) ** 2))
+    off = (0.0062 + 0.0040 * np.exp(-0.5 * (((rt - 0.95) / 0.045) ** 2)) + 0.021 * hood
+           + _cloth_folds(theta, rt, 0.0022) + 0.0030 * np.sin(theta * 7.0 + rt * 5.0) * hood)
+    shell = pts + normals * off[..., None]
+    shell[..., 2] += 0.011 * behind * ana.smoothstep(0.50, 0.92, rt)      # the roll stands up behind the neck
+    _emit_grid(bm, uv_layer, shell, 0, closed=True)
+
+    # Drawstrings: two cords hanging from the neckline, a few millimetres proud of the fleece
+    for side in (-1.0, 1.0):
+        rows = np.linspace(0.30, 0.955, 14)
+        across = np.array([-0.5, 0.5]) * 0.030
+        rt_c, d_th = np.meshgrid(rows, across, indexing="ij")
+        th_c = side * (0.20 + 0.035 * np.sin(rt_c * 5.5 + side)) + d_th
+        c_pts, c_normals = _bust_grid(th_c, rt_c, neckline)
+        c_off = 0.0062 + 0.0040 * np.exp(-0.5 * (((rt_c - 0.95) / 0.045) ** 2)) + 0.0034
+        _emit_grid(bm, uv_layer, c_pts + c_normals * c_off[..., None], 1, uv_scale=(0.2, 3.0))
+    return _finish_garment(col_avatar, bm, "hoodie", 0.0040)
+
+
+def build_leather_jacket(col_avatar):
+    """
+    Biker jacket worn open over a T-shirt: two front panels that part in a V, their edges folded
+    back into lapels with a zip tape along each edge, and a fold-down collar around the neck.
+    Slots: 0 leather, 1 the T-shirt, 2 zip metal.
+    """
+    def neckline(ath):
+        return -0.160 * ana.smoothstep(1.20, 0.0, ath) - 0.133 * ana.smoothstep(0.0, 1.20, ath)
+
+    def opening(rt):
+        """Half-width of the open front in radians at height rt: a narrow gap below, wide at the collar."""
+        return 0.15 + 0.50 * rt ** 1.7
+
+    def body_offset(theta, rt):
+        return 0.0085 + 0.0022 * np.sin(theta * 3.0 + rt * 2.6) * (1.0 - rt) * ana.smoothstep(0.05, 0.4, rt)
+
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    _tee_shell(bm, uv_layer, 1)
+
+    n_rows = 30
+    rows = np.linspace(0.0, 1.0, n_rows)
+    for side in (-1.0, 1.0):
+        # Panel from the front edge around to the middle of the back; the first narrow column is the zip tape
+        s = np.concatenate([[0.0, 0.013], np.linspace(0.04, 1.0, 46)])
+        rt, ss = np.meshgrid(rows, s, indexing="ij")
+        theta = side * (opening(rt) + (math.pi - opening(rt)) * ss)
+        pts, normals = _bust_grid(theta, rt, neckline)
+        panel = pts + normals * body_offset(theta, rt)[..., None]
+        zip_cols = np.zeros((n_rows, len(s)), dtype=bool)
+        zip_cols[:, 0] = True
+        # (leather grain is about a millimetre across: many more texture repeats than cloth)
+        _emit_grid(bm, uv_layer, panel, 0, keep=~zip_cols, uv_scale=(9.0, 5.0))
+        _emit_grid(bm, uv_layer, panel + normals * 0.0010, 2, keep=zip_cols, uv_scale=(9.0, 5.0))
+
+        # Lapel: the front edge folded back onto the chest, widest below the collar, running out toward the hem
+        l_rows = np.linspace(0.10, 0.965, 22)
+        across = np.linspace(0.0, 1.0, 6)
+        rt_l, a_l = np.meshgrid(l_rows, across, indexing="ij")
+        width = 0.34 * ana.smoothstep(0.10, 0.75, rt_l) * (1.0 - 0.60 * ana.smoothstep(0.86, 0.965, rt_l))
+        th_l = side * (opening(rt_l) + width * a_l)
+        l_pts, l_normals = _bust_grid(th_l, rt_l, neckline)
+        lift = 0.0018 + 0.0042 * np.sin(math.pi * np.clip(a_l * 0.85, 0.0, 1.0)) ** 0.8 + 0.0012 * a_l
+        _emit_grid(bm, uv_layer, l_pts + l_normals * (body_offset(th_l, rt_l) + lift)[..., None], 0, uv_scale=(1.6, 4.4))
+
+        # Collar: stands up a little at the neck, folds over and lies on the shoulder; tapers to a point in front
+        c_ath = np.linspace(0.58, math.pi, 40)
+        profile = np.array([[0.0080, 0.000], [0.0095, 0.013], [0.0150, 0.016], [0.0200, 0.005], [0.0215, -0.017]])
+        ath_c, j_c = np.meshgrid(c_ath, np.arange(len(profile)), indexing="ij")
+        th_c = side * ath_c
+        base, _ = _bust_grid(th_c, np.ones_like(th_c), neckline)
+        leaf = 0.35 + 0.65 * ana.smoothstep(0.58, 0.95, ath_c)                 # how much of the profile this far forward
+        out_h = np.stack([base[..., 0], base[..., 1] - 0.01, np.zeros_like(base[..., 0])], axis=-1)
+        out_h /= np.maximum(np.linalg.norm(out_h, axis=-1, keepdims=True), 1e-12)
+        collar = base + out_h * (profile[j_c, 0] * (0.6 + 0.4 * leaf))[..., None]
+        collar[..., 2] += profile[j_c, 1] * leaf
+        _emit_grid(bm, uv_layer, collar, 0, uv_scale=(9.0, 1.4))
+    return _finish_garment(col_avatar, bm, "leather", 0.0026)
+
+
+def build_garments(col_avatar):
+    sweater = build_bust_garment(col_avatar)
+    return [sweater, build_tee(col_avatar), build_turtleneck(col_avatar), build_hoodie(col_avatar), build_leather_jacket(col_avatar)]
 
 
 def build_all():
@@ -2498,7 +2714,7 @@ def build_all():
     brows, lashes = build_brows_and_lashes(col_avatar, head_obj)
     beard = build_facial_hair(col_avatar, head_obj, visible=False)
     hairs = build_hairstyles(col_avatar)
-    garment = build_bust_garment(col_avatar)
+    garments = build_garments(col_avatar)
 
     print("Avatar feminine base geometry & all sub-parts built successfully!")
     for obj in col_avatar.all_objects:

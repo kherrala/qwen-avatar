@@ -1313,11 +1313,11 @@ def generate_garment_textures(size=512):
     rib_h = np.sin(2.0 * np.pi * UU * 110.0) * 0.75
     h = knit_h * (1.0 - 0.65 * rib_mask) + rib_h * (0.65 * rib_mask)
 
-    # Deep luxury charcoal-slate heather knit color
-    base_col = np.array([0.072, 0.088, 0.118], dtype=np.float32)
+    # Neutral high-key heather: the yarn colour comes from the material's tint (GARMENT_TINTS below and the
+    # garment colour picker in the web app)
     heather = 0.90 + 0.16 * fbm_2d(size, size, octaves=[(8, 8, 0.5), (24, 24, 0.35), (64, 64, 0.2)], seed=709) + 0.08 * h
-    rgb = np.clip(base_col[None, None, :] * heather[:, :, None], 0.0, 1.0)
-    rgba = np.concatenate([rgb, np.ones((size, size, 1), dtype=np.float32)], axis=-1)
+    lum = np.clip(heather / 1.16, 0.0, 1.0)
+    rgba = np.stack([lum, lum, lum, np.ones_like(lum)], axis=-1).astype(np.float32)
 
     gx = np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)
     gy = np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)
@@ -1331,6 +1331,60 @@ def generate_garment_textures(size=512):
     img_col = save_blender_image("Garment_Albedo", rgba, os.path.join(TEX_DIR, "garment_albedo.png"), colorspace="sRGB")
     img_nrm = save_blender_image("Garment_Normal", n_rgba, os.path.join(TEX_DIR, "garment_normal.png"), colorspace="Non-Color")
     return img_col, img_nrm
+
+
+def _height_to_normal_image(name, height, strength, filename):
+    gx = np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)
+    gy = np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)
+    nx, ny, nz = -gx * strength, -gy * strength, np.ones_like(height)
+    inv_l = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    rgba = np.stack([0.5 + 0.5 * nx * inv_l, 0.5 + 0.5 * ny * inv_l, 0.5 + 0.5 * nz * inv_l, np.ones_like(height)], axis=-1)
+    return save_blender_image(name, rgba.astype(np.float32), os.path.join(TEX_DIR, filename), colorspace="Non-Color")
+
+
+def generate_fabric_textures(size=512):
+    """
+    Tileable neutral albedo + normal maps for the other garments (colour comes from the material tint):
+    cotton jersey (T-shirt), brushed fleece (hoodie) and grained leather (jacket).
+    Returns {"cotton": (albedo, normal), "fleece": (...), "leather": (...)}.
+    """
+    u = np.linspace(0.0, 1.0, size, endpoint=False)
+    UU, VV = np.meshgrid(u, u)
+    out = {}
+
+    # Cotton jersey: fine vertical knit columns of tiny V stitches, almost flat
+    cols = np.sin(2.0 * np.pi * UU * 150.0)
+    stitch = np.sin(2.0 * np.pi * (VV * 150.0 + 0.25 * np.abs(cols)))
+    h = 0.6 * cols + 0.4 * stitch + 0.25 * fbm_2d(size, size, octaves=[(24, 24, 0.5), (64, 64, 0.5)], seed=811)
+    lum = np.clip(0.93 + 0.035 * h + 0.03 * (fbm_2d(size, size, octaves=[(6, 6, 0.6), (18, 18, 0.4)], seed=813) - 0.5), 0.0, 1.0)
+    out["cotton"] = (
+        save_blender_image("Cotton_Albedo", np.stack([lum, lum, lum, np.ones_like(lum)], axis=-1).astype(np.float32),
+                           os.path.join(TEX_DIR, "cotton_albedo.png"), colorspace="sRGB"),
+        _height_to_normal_image("Cotton_Normal", h, 1.2, "cotton_normal.png"),
+    )
+
+    # Fleece: soft pilled nap, no weave to see
+    nap = fbm_2d(size, size, octaves=[(40, 40, 0.45), (90, 90, 0.35), (180, 180, 0.2)], seed=821)
+    lum = np.clip(0.88 + 0.14 * (nap - 0.5) + 0.05 * (fbm_2d(size, size, octaves=[(5, 5, 0.6), (14, 14, 0.4)], seed=823) - 0.5), 0.0, 1.0)
+    out["fleece"] = (
+        save_blender_image("Fleece_Albedo", np.stack([lum, lum, lum, np.ones_like(lum)], axis=-1).astype(np.float32),
+                           os.path.join(TEX_DIR, "fleece_albedo.png"), colorspace="sRGB"),
+        _height_to_normal_image("Fleece_Normal", nap, 2.6, "fleece_normal.png"),
+    )
+
+    # Leather: pebbled grain (rounded cells between fine creases) with a few long wear creases
+    a = fbm_2d(size, size, octaves=[(36, 36, 0.55), (72, 72, 0.45)], seed=831)
+    b = fbm_2d(size, size, octaves=[(36, 36, 0.55), (72, 72, 0.45)], seed=833)
+    grain = np.clip(1.0 - 3.2 * np.minimum(np.abs(a - 0.5), np.abs(b - 0.5)), 0.0, 1.0) ** 2.0   # creases where either field crosses its mean
+    wear = np.clip(1.0 - 14.0 * np.abs(fbm_2d(size, size, octaves=[(4, 7, 0.6), (9, 16, 0.4)], seed=835) - 0.5), 0.0, 1.0)
+    h = -0.75 * grain - 0.55 * wear
+    lum = np.clip(0.90 - 0.10 * grain - 0.08 * wear + 0.06 * (fbm_2d(size, size, octaves=[(5, 5, 0.6), (13, 13, 0.4)], seed=837) - 0.5), 0.0, 1.0)
+    out["leather"] = (
+        save_blender_image("Leather_Albedo", np.stack([lum, lum, lum, np.ones_like(lum)], axis=-1).astype(np.float32),
+                           os.path.join(TEX_DIR, "leather_albedo.png"), colorspace="sRGB"),
+        _height_to_normal_image("Leather_Normal", h, 3.4, "leather_normal.png"),
+    )
+    return out
 
 
 def generate_micropore_and_tension_maps(pore_size=1024, mask_size=2048):
@@ -1601,6 +1655,7 @@ def build_and_assign_materials(
     img_hair_col, img_hair_nrm, img_hair_rgh, hair_preset = generate_hair_textures(size=1024, hair_color=hair_color)
     img_beard_col, img_stubble_col, img_beard_nrm = generate_beard_textures(size=1024)
     img_garm_col, img_garm_nrm = generate_garment_textures(size=512)
+    fabric_imgs = generate_fabric_textures(size=512)
     generate_micropore_and_tension_maps(pore_size=1024, mask_size=skin_res)
     generate_hairline_masks(mask_size=skin_res, hair_albedo=img_hair_col)
 
@@ -1920,24 +1975,58 @@ def build_and_assign_materials(
         except Exception:
             pass
 
-    # Realistic Woven Knit Studio Garment Material (Albedo + Woven Normal + Fabric Sheen!)
-    mat_garm, nt, bsdf = get_or_clear_mat("Avatar_Garment_Mat")
-    tex_gc = nt.nodes.new("ShaderNodeTexImage")
-    tex_gc.image = img_garm_col
-    tex_gc.location = (-320, 220)
-    nt.links.new(tex_gc.outputs["Color"], bsdf.inputs["Base Color"])
-    tex_gn = nt.nodes.new("ShaderNodeTexImage")
-    tex_gn.image = img_garm_nrm
-    tex_gn.location = (-320, -200)
-    gn_map = nt.nodes.new("ShaderNodeNormalMap")
-    gn_map.location = (-20, -200)
-    gn_map.inputs["Strength"].default_value = 0.55
-    nt.links.new(tex_gn.outputs["Color"], gn_map.inputs["Color"])
-    nt.links.new(gn_map.outputs["Normal"], bsdf.inputs["Normal"])
-    bsdf.inputs["Roughness"].default_value = 0.88
-    if "Sheen Weight" in bsdf.inputs:
-        bsdf.inputs["Sheen Weight"].default_value = 0.42
-        bsdf.inputs["Sheen Roughness"].default_value = 0.62
+    # Garment materials: a neutral tiling fabric texture multiplied by a tint. The tint is exported as the
+    # material's base colour factor, which is what the web app's garment colour picker replaces.
+    def build_fabric_mat(mat_name, tint, images=None, roughness=0.88, normal_strength=0.55, sheen=0.0, metallic=0.0, coat=0.0):
+        mat, nt, bsdf = get_or_clear_mat(mat_name)
+        if images is None:
+            bsdf.inputs["Base Color"].default_value = (*tint, 1.0)
+        else:
+            img_albedo, img_normal = images
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image = img_albedo
+            tex.location = (-570, 240)
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.data_type = 'RGBA'
+            mix.blend_type = 'MULTIPLY'
+            mix.location = (-320, 240)
+            mix.inputs[0].default_value = 1.0
+            mix.inputs[7].default_value = (*tint, 1.0)
+            nt.links.new(tex.outputs["Color"], mix.inputs[6])
+            nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+            tex_n = nt.nodes.new("ShaderNodeTexImage")
+            tex_n.image = img_normal
+            tex_n.location = (-320, -200)
+            n_map = nt.nodes.new("ShaderNodeNormalMap")
+            n_map.location = (-20, -200)
+            n_map.inputs["Strength"].default_value = normal_strength
+            nt.links.new(tex_n.outputs["Color"], n_map.inputs["Color"])
+            nt.links.new(n_map.outputs["Normal"], bsdf.inputs["Normal"])
+        bsdf.inputs["Roughness"].default_value = roughness
+        bsdf.inputs["Metallic"].default_value = metallic
+        if sheen and "Sheen Weight" in bsdf.inputs:
+            bsdf.inputs["Sheen Weight"].default_value = sheen
+            bsdf.inputs["Sheen Roughness"].default_value = 0.62
+        if coat and "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = coat
+            bsdf.inputs["Coat Roughness"].default_value = 0.30
+        return mat
+
+    garment_mats = {
+        "knit":    build_fabric_mat("Avatar_Garment_Knit_Mat",    (0.084, 0.102, 0.137), (img_garm_col, img_garm_nrm), sheen=0.42),
+        "cotton":  build_fabric_mat("Avatar_Garment_Cotton_Mat",  (0.78, 0.78, 0.76), fabric_imgs["cotton"], roughness=0.90, normal_strength=0.35, sheen=0.25),
+        "fleece":  build_fabric_mat("Avatar_Garment_Fleece_Mat",  (0.29, 0.31, 0.34), fabric_imgs["fleece"], roughness=0.95, normal_strength=0.60, sheen=0.55),
+        "leather": build_fabric_mat("Avatar_Garment_Leather_Mat", (0.030, 0.028, 0.027), fabric_imgs["leather"], roughness=0.46, normal_strength=0.50, coat=0.25),
+        # Fixed-colour extras: the T-shirt under the jacket, zip tape, hoodie drawstrings
+        "inner":   build_fabric_mat("Avatar_Garment_Inner_Mat",   (0.80, 0.80, 0.78), fabric_imgs["cotton"], roughness=0.90, normal_strength=0.35),
+        "zip":     build_fabric_mat("Avatar_Garment_Zip_Mat",     (0.62, 0.62, 0.64), roughness=0.34, metallic=1.0),
+        "cord":    build_fabric_mat("Avatar_Garment_Cord_Mat",    (0.82, 0.81, 0.78), roughness=0.85),
+    }
+    # garment key -> materials by slot
+    garment_slots = {
+        "sweater": ("knit",), "tee": ("cotton",), "turtleneck": ("knit",),
+        "hoodie": ("fleece", "cord"), "leather": ("leather", "inner", "zip"),
+    }
 
     # Assign materials to all avatar objects
     def set_mat(obj_name, mat, slot=0):
@@ -1972,7 +2061,9 @@ def build_and_assign_materials(
     for h_name in ana.HAIR_OBJECT_NAMES:
         set_mat(h_name, mat_hair, 0)
         set_mat(h_name, mat_scalp, 1)
-    set_mat("Avatar_Garment", mat_garm)
+    for g_key, slot_mats in garment_slots.items():
+        for slot, mat_key in enumerate(slot_mats):
+            set_mat(ana.GARMENT_STYLES[g_key], garment_mats[mat_key], slot)
 
     print(f"Generated 2K PBR textures & materials (skin={skin_tone}, eyes={eye_color}, hair={hair_color})")
 

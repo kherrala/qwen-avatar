@@ -1,4 +1,4 @@
-import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo33";
+import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo34";
 import { SpeechEngine } from "./speech_engine.js?v=cues4";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
@@ -237,7 +237,7 @@ async function loadPreset(preset, { restoreSaved = true } = {}) {
   btnPresetFem.classList.toggle("active", preset === "feminine");
   btnPresetMasc.classList.toggle("active", preset === "masculine");
 
-  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=17" : "/assets/avatar_default.glb?v=17";
+  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=18" : "/assets/avatar_default.glb?v=18";
   // Set clean default hair, color, beard & makeup for the chosen preset (all live-switchable afterwards!)
   const defHair   = preset === "masculine" ? "short" : "long";
   const defColor  = preset === "masculine" ? "dark_brown" : "chestnut";
@@ -940,6 +940,8 @@ function syncAllStudioUI(animateSliders = false) {
   syncActiveGroup("[data-hair-color]", "hairColor", avatar.activeHairColor);
   syncActiveGroup("[data-skin-tone]", "skinTone", avatar.activeSkinTone);
   syncActiveGroup("[data-beard-style]", "beardStyle", avatar.activeBeardStyle);
+  syncActiveGroup("[data-garment]", "garment", avatar.activeGarment);
+  syncActiveGroup("[data-garment-color]", "garmentColor", avatar.activeGarmentColor);
 
   // Makeup swatches/selects
   const mk = avatar.makeup;
@@ -1677,6 +1679,8 @@ function randomizeCharacter() {
     hairColor: pick(vibe.hairColors),
     hairShape,
     beardStyle: isMasc ? pick(["none", "stubble", "stubble", "goatee", "full"]) : "none",
+    garment: pick(["sweater", "sweater", "tee", "turtleneck", "hoodie", "leather"]),
+    garmentColor: pick(["default", "default", "default", "black", "charcoal", "white", "navy", "burgundy", "forest", "camel", "red"]),
     skinTone: pick(vibe.skins),
     eyes: { left: eL, right: eR, heterochromia: het, cyberOptics: cyberEye, cyberColor: neon === "none" ? "cyan" : neon },
     makeup: isMasc
@@ -1802,6 +1806,22 @@ document.querySelectorAll("[data-hair-style]").forEach((btn) => {
     avatar.setHairStyle(val, true);
     if (selectHairStyle) selectHairStyle.value = val;
     syncActiveGroup("[data-hair-style]", "hairStyle", val);
+  });
+});
+document.querySelectorAll("[data-garment]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    pushLookHistory();
+    avatar.setGarmentStyle(btn.dataset.garment);
+    syncActiveGroup("[data-garment]", "garment", avatar.activeGarment);
+    scheduleSaveAvatarState();
+  });
+});
+document.querySelectorAll("[data-garment-color]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    pushLookHistory();
+    avatar.setGarmentColor(btn.dataset.garmentColor);
+    syncActiveGroup("[data-garment-color]", "garmentColor", avatar.activeGarmentColor);
+    scheduleSaveAvatarState();
   });
 });
 document.querySelectorAll("[data-hair-color]").forEach((btn) => {
@@ -2436,6 +2456,8 @@ function compactDNAForUrl(dna) {
     hairColor: dna.hairColor,
     hairShape,
     beardStyle: dna.beardStyle,
+    garment: dna.garment,
+    garmentColor: dna.garmentColor,
     skinTone: dna.skinTone,
     eyes,
     makeup,
