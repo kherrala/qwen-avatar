@@ -575,3 +575,288 @@ export class FinanceVestRig {
     this.group.add(tagMesh);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Charcoal Herringbone Wool Overshirt (Shacket) over Black Knit Turtleneck!
+// ---------------------------------------------------------------------------
+let _cachedHerringboneTex = null;
+let _cachedHerringboneBump = null;
+let _cachedBlackKnitTex = null;
+
+function getHerringboneTextures() {
+  if (_cachedHerringboneTex && _cachedHerringboneBump) {
+    return { map: _cachedHerringboneTex, bumpMap: _cachedHerringboneBump };
+  }
+  const size = 256;
+  const cCol = document.createElement("canvas");
+  cCol.width = size; cCol.height = size;
+  const ctx = cCol.getContext("2d");
+
+  const cBmp = document.createElement("canvas");
+  cBmp.width = size; cBmp.height = size;
+  const btx = cBmp.getContext("2d");
+
+  // Neutral high-key charcoal wool herringbone base (tints cleanly with Garment Colors!)
+  ctx.fillStyle = "#c8cdd6";
+  ctx.fillRect(0, 0, size, size);
+  btx.fillStyle = "#808080";
+  btx.fillRect(0, 0, size, size);
+
+  // Authentic crisp diagonal wool twill / herringbone chevrons
+  const colW = 16;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x += 2) {
+      const band = Math.floor(x / colW);
+      const dir = (band % 2 === 0) ? 1 : -1;
+      const phase = ((x * dir + y) % 8 + 8) % 8;
+      const hi = phase < 4;
+      ctx.fillStyle = hi ? "rgba(255,255,255,0.26)" : "rgba(18,22,28,0.34)";
+      ctx.fillRect(x, y, 2, 1);
+      btx.fillStyle = hi ? "rgba(240,240,240,0.28)" : "rgba(25,25,25,0.28)";
+      btx.fillRect(x, y, 2, 1);
+    }
+  }
+  // Subtle organic wool melange flecks
+  let seed = 3191;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 2400; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    ctx.fillStyle = rand() > 0.5 ? "rgba(255,255,255,0.12)" : "rgba(15,18,24,0.16)";
+    ctx.fillRect(x, y, 2, 1.5);
+  }
+
+  _cachedHerringboneTex = new THREE.CanvasTexture(cCol);
+  _cachedHerringboneTex.wrapS = THREE.RepeatWrapping;
+  _cachedHerringboneTex.wrapT = THREE.RepeatWrapping;
+  _cachedHerringboneTex.colorSpace = THREE.SRGBColorSpace;
+  _cachedHerringboneTex.repeat.set(7, 5);
+
+  _cachedHerringboneBump = new THREE.CanvasTexture(cBmp);
+  _cachedHerringboneBump.wrapS = THREE.RepeatWrapping;
+  _cachedHerringboneBump.wrapT = THREE.RepeatWrapping;
+  _cachedHerringboneBump.repeat.set(7, 5);
+  return { map: _cachedHerringboneTex, bumpMap: _cachedHerringboneBump };
+}
+
+function getBlackRibKnitTexture() {
+  if (_cachedBlackKnitTex) return _cachedBlackKnitTex;
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#16181e";
+  ctx.fillRect(0, 0, 128, 128);
+  for (let x = 0; x < 128; x += 4) {
+    ctx.fillStyle = "rgba(255,255,255,0.055)";
+    ctx.fillRect(x, 0, 1, 128);
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.fillRect(x + 2, 0, 1, 128);
+  }
+  _cachedBlackKnitTex = new THREE.CanvasTexture(c);
+  _cachedBlackKnitTex.wrapS = THREE.RepeatWrapping;
+  _cachedBlackKnitTex.wrapT = THREE.RepeatWrapping;
+  _cachedBlackKnitTex.colorSpace = THREE.SRGBColorSpace;
+  _cachedBlackKnitTex.repeat.set(10, 4);
+  return _cachedBlackKnitTex;
+}
+
+export class FinanceOvershirtRig {
+  constructor() {
+    this.anchor = new THREE.Group();
+    this.anchor.name = "Avatar_Garment_Overshirt_Anchor";
+    this.group = new THREE.Group();
+    this.group.name = "Avatar_Garment_Overshirt";
+    this.group.visible = false;
+    this.anchor.add(this.group);
+
+    const wool = getHerringboneTextures();
+    // Classic Nordic medium-charcoal herringbone wool (pops sharply over jet-black turtleneck!)
+    this.defaultWoolColor = new THREE.Color(0x888f9b);
+    this.woolMat = new THREE.MeshPhysicalMaterial({
+      color: this.defaultWoolColor.clone(),
+      map: wool.map,
+      bumpMap: wool.bumpMap,
+      bumpScale: 0.0042,
+      roughness: 0.90,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+      sheen: 0.52,
+      sheenRoughness: 0.76,
+      sheenColor: new THREE.Color(0xe2e6ee),
+      side: THREE.DoubleSide,
+    });
+
+    this.turtleneckMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: getBlackRibKnitTexture(),
+      roughness: 0.88,
+      metalness: 0.0,
+      envMapIntensity: 0.18,
+      sheen: 0.28,
+      sheenRoughness: 0.84,
+      sheenColor: new THREE.Color(0x525866),
+      side: THREE.DoubleSide,
+    });
+
+    this.stitchMat = new THREE.MeshStandardMaterial({
+      color: 0x262930,
+      roughness: 0.78,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
+    this.primaryMesh = null;
+  }
+
+  attachToChest(chestBone, avatarRoot, sweaterMesh, headMesh) {
+    if (!chestBone || !avatarRoot) return;
+    if (this.anchor.parent) this.anchor.parent.remove(this.anchor);
+
+    avatarRoot.updateMatrixWorld(true);
+    const localM = new THREE.Matrix4()
+      .copy(chestBone.matrixWorld)
+      .invert()
+      .multiply(avatarRoot.matrixWorld);
+    this.anchor.matrixAutoUpdate = false;
+    this.anchor.matrix.copy(localM);
+    this.anchor.matrixWorldNeedsUpdate = true;
+    chestBone.add(this.anchor);
+
+    this._buildGeometry(sweaterMesh, headMesh);
+  }
+
+  setVisible(vis) {
+    this.group.visible = Boolean(vis);
+  }
+
+  setColor(hexOrNull) {
+    if (hexOrNull === null || hexOrNull === undefined) {
+      this.woolMat.color.copy(this.defaultWoolColor);
+    } else {
+      this.woolMat.color.set(hexOrNull);
+    }
+    this.woolMat.needsUpdate = true;
+  }
+
+  getPrimaryMesh() {
+    return this.primaryMesh;
+  }
+
+  _disposeChildren() {
+    while (this.group.children.length > 0) {
+      const c = this.group.children[0];
+      if (c.geometry) c.geometry.dispose();
+      this.group.remove(c);
+    }
+    this.primaryMesh = null;
+  }
+
+  _buildGeometry(sweaterMesh, headMesh) {
+    this._disposeChildren();
+    const sample = createBustSurfaceSampler(sweaterMesh, headMesh);
+    const yBot = -0.222;
+
+    // Note: The inner jet-black turtleneck is supplied by the skinned & morphed GLB mesh
+    // Avatar_Garment_Turtleneck (zero throat clipping across neck rotations & masculine morphs!),
+    // while this rig builds the structured open Charcoal Herringbone Wool Overshirt + wide collar!
+
+    // ------------------------------------------------------------------
+    // 1. Open Structured Charcoal Herringbone Wool Overshirt (Shacket)
+    // ------------------------------------------------------------------
+    const openHalfAngle = (y) => {
+      // Worn cleanly open down the chest revealing the sleek black turtleneck!
+      const t = THREE.MathUtils.clamp((y - yBot) / (-0.140 - yBot), 0, 1);
+      return 0.40 + 0.18 * Math.pow(t, 1.35);
+    };
+    const shirtTopY = (ath) => {
+      const backLift = THREE.MathUtils.smoothstep(ath, 0.50, 1.35);
+      return THREE.MathUtils.lerp(-0.156, -0.136, backLift);
+    };
+    const bodyOff = (th, y) => {
+      const ath = Math.abs(th);
+      const shoulderPad = 0.0048 * THREE.MathUtils.smoothstep(ath, 0.52, 1.45);
+      const folds = Math.sin(th * 5.0 + y * 48.0) * 0.0012;
+      return 0.0112 + shoulderPad + folds;
+    };
+
+    const buildPanel = (side) => buildGridMesh(42, 20, (u, v) => {
+      const yProbe = THREE.MathUtils.lerp(yBot, -0.140, v);
+      const openA = openHalfAngle(yProbe);
+      const thAbs = THREE.MathUtils.lerp(openA, Math.PI, u);
+      const th = side * thAbs;
+      const yTop = shirtTopY(thAbs);
+      const y = THREE.MathUtils.lerp(yBot, yTop, v);
+      const s = sample(th, y);
+      const off = bodyOff(th, y);
+      return {
+        x: s.x + s.nx * off,
+        y,
+        z: s.z + s.nz * off,
+        u: u * 2.2,
+        v: v * 1.8,
+      };
+    }, this.woolMat, false);
+
+    const leftPanel = buildPanel(1);
+    const rightPanel = buildPanel(-1);
+    this.primaryMesh = leftPanel;
+    this.group.add(leftPanel);
+    this.group.add(rightPanel);
+
+    // ------------------------------------------------------------------
+    // 2. Signature Wide Folded / Popped Wool Overshirt Collar Framing the Turtleneck!
+    // ------------------------------------------------------------------
+    for (const side of [-1, 1]) {
+      const collar = buildGridMesh(28, 10, (u, v) => {
+        const thAbs = THREE.MathUtils.lerp(0.54, Math.PI, u);
+        const th = side * thAbs;
+        const frontFlare = 1.0 - THREE.MathUtils.smoothstep(u, 0.0, 0.48);
+        const yRoot = shirtTopY(thAbs);
+        const sRoot = sample(th, yRoot);
+        const baseOff = bodyOff(th, yRoot) + 0.0008;
+
+        let dy = 0;
+        let dOut = 0;
+        let dSide = 0;
+        if (v < 0.42) {
+          const t = v / 0.42;
+          dy = t * (0.022 + 0.008 * frontFlare);
+          dOut = t * (0.003 + 0.004 * frontFlare);
+        } else {
+          const t = (v - 0.42) / 0.58;
+          const riseTop = 0.022 + 0.008 * frontFlare;
+          // Graceful heavy-wool draped fold flaring outward over shoulders (natural from both front & 3/4!)
+          dy = riseTop - t * (0.022 + 0.012 * (1.0 - frontFlare));
+          dOut = (0.003 + 0.004 * frontFlare) + t * (0.011 + 0.012 * frontFlare);
+          dSide = side * t * (0.016 * frontFlare);
+        }
+        return {
+          x: sRoot.x + sRoot.nx * (baseOff + dOut) + dSide,
+          y: yRoot + dy,
+          z: sRoot.z + sRoot.nz * (baseOff + dOut),
+          u: u * 2.4,
+          v: v * 1.1,
+        };
+      }, this.woolMat, false);
+      this.group.add(collar);
+
+      // Tailored vertical front placket fold strip along each open front edge
+      const placketPts = [];
+      for (let i = 0; i <= 14; i++) {
+        const v = i / 14;
+        const yP = THREE.MathUtils.lerp(yBot, shirtTopY(openHalfAngle(-0.156)), v);
+        const th = side * openHalfAngle(yP);
+        const s = sample(th, yP);
+        const off = bodyOff(th, yP) + 0.0014;
+        placketPts.push(new THREE.Vector3(s.x + s.nx * off, yP, s.z + s.nz * off));
+      }
+      this.group.add(new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(placketPts), 18, 0.0024, 8, false),
+        this.stitchMat
+      ));
+    }
+  }
+}

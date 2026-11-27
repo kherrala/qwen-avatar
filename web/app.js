@@ -1,4 +1,4 @@
-import { AvatarController, APPEARANCE_MORPHS, FINANCE_BRANDS } from "./avatar_controller.js?v=photo38";
+import { AvatarController, APPEARANCE_MORPHS, FINANCE_BRANDS } from "./avatar_controller.js?v=photo40";
 import { renderBrandMarkCanvas } from "./finance_branding.js?v=3";
 import { SpeechEngine } from "./speech_engine.js?v=cues4";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
@@ -276,7 +276,11 @@ async function loadPreset(preset, { restoreSaved = true } = {}) {
       syncMakeupUI(avatar.makeup);
       syncAllStudioUI(false);
     } else if (preset === "masculine") {
-      // Sync studio sliders cleanly with the loaded preset's native morphs (avatar_masculine.glb has full cohesive masculine sculpt built in!)
+      // Default fresh Masculine preset: sculpted Inderes CEO likeness (clean shaved dome, gold double-bridge
+      // Navigator glasses, charcoal herringbone wool overshirt over black turtleneck, trim stubble & warm smile!)
+      avatar.applyCharacterDNA(ARCHETYPES.inderes_ceo(true), { animated: false });
+      avatar.setMood("smileSoft");
+      syncMakeupUI(avatar.makeup);
       syncAllStudioUI(false);
     }
     console.log("Avatar loaded:", info);
@@ -1054,6 +1058,47 @@ const ARCHETYPES = {
     details: { freckles: 0.0, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "cyber_geo", tattooColor: "ink_black", tattooOpacity: 0.85, cyberware: "v_seams", cyberMetal: "titanium", cyberNeon: "cyan", cyberGlow: 0.88 },
     morphs: { morph_cheekbones_high: 0.42 },
   }),
+  inderes_ceo: () => ({
+    hairStyle: "none",
+    hairColor: "dark_brown",
+    beardStyle: "stubble",
+    garment: "overshirt",
+    garmentColor: "default",
+    eyewear: { style: "navigator", color: "gold", lens: "clear_ar" },
+    branding: {
+      brand: "inderes",
+      showGarmentLogo: true,
+      showBackdropLogo: true,
+      showLowerThird: true,
+    },
+    skinTone: "light_warm",
+    eyes: { left: "brown", right: "brown", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" },
+    makeup: {
+      lipShade: "natural_nude", lipAmount: 0.0,
+      blushShade: "soft_peach", blushAmount: 0.0,
+      shadowShade: "warm_bronze", shadowAmount: 0.0,
+      linerAmount: 0.0, linerColor: 0x161110,
+      mascaraShade: "soft_espresso", mascaraAmount: 0.0, lashLength: 0.0,
+    },
+    details: { freckles: 0.04, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.0 },
+    morphs: {
+      morph_masculine: 1.0,
+      morph_face_wide: 0.0,
+      morph_face_long: 0.08,
+      morph_jaw_strong: 0.0,
+      morph_chin_pointed: 0.28,
+      morph_cheekbones_high: 0.52,
+      morph_cheeks_hollow: 0.16,
+      morph_eyes_almond: 0.18,
+      morph_eye_fold: 0.20,
+      morph_eyes_deep_set: 0.16,
+      morph_nose_bridge_high: 0.30,
+      morph_nose_wide: 0.20,
+      morph_nose_long: 0.06,
+      morph_mouth_wide: 0.24,
+      morph_age_mature: 0.30,
+    },
+  }),
   inderes_analyst: (isMasc) => ({
     hairStyle: isMasc ? "short" : "medium",
     hairColor: isMasc ? "dark_brown" : "chestnut",
@@ -1170,17 +1215,22 @@ function undoLook() {
 if (btnUndoLook) btnUndoLook.addEventListener("click", undoLook);
 
 document.querySelectorAll("[data-archetype]").forEach((btn) => {
-  btn.addEventListener("click", () => {
+  btn.addEventListener("click", async () => {
     const key = btn.dataset.archetype;
     const fn = ARCHETYPES[key];
     if (!fn) return;
     pushLookHistory();
+    if (key === "inderes_ceo" && activePreset !== "masculine") {
+      await loadPreset("masculine", { restoreSaved: false });
+    }
     avatar.applyCharacterDNA(fn(activePreset === "masculine"), { animated: true });
+    if (key === "inderes_ceo") avatar.setMood("smileSoft");
     triggerTransitionVisualFeedback(false);
     syncActiveGroup("[data-archetype]", "archetype", key);
     syncAllStudioUI(true);
     showLookToast(`✨ ${btn.textContent}`);
     statusLabel.textContent = `Archetype applied: ${btn.textContent}`;
+    scheduleSaveAvatarState();
   });
 });
 
@@ -1728,11 +1778,11 @@ function randomizeCharacter() {
     hairColor: pick(vibe.hairColors),
     hairShape,
     beardStyle: isMasc ? pick(["none", "stubble", "stubble", "goatee", "full"]) : "none",
-    garment: pick(["sweater", "sweater", "vest", "tee", "turtleneck", "hoodie", "leather"]),
+    garment: pick(["sweater", "sweater", "vest", "overshirt", "tee", "turtleneck", "hoodie", "leather"]),
     garmentColor: pick(["default", "default", "default", "black", "charcoal", "white", "navy", "burgundy", "forest", "camel", "red"]),
     eyewear: Math.random() < 0.38
       ? {
-          style: pick(["analyst", "wayfarer", "browline", "rectangular", "aviator", ...(isMasc ? [] : ["cat_eye"])]),
+          style: pick(["navigator", "analyst", "wayfarer", "browline", "rectangular", "aviator", ...(isMasc ? [] : ["cat_eye"])]),
           color: pick(["black", "tortoise", "gold", "gunmetal", "silver", "navy"]),
           lens: pick(["clear_ar", "clear_ar", "blue_light", "smoke", "amber_grad", "indigo"]),
         }

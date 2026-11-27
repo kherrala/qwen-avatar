@@ -23,9 +23,9 @@ import { FaceMicroExpressions } from "./micro_expressions.js?v=1";
 import { addBeardShells } from "./beard_shells.js";
 import { addScalpStrands } from "./scalp_strands.js";
 import { addMouthDepthShade } from "./mouth_shading.js";
-import { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, EyewearRig } from "./eyewear.js?v=2";
+import { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, EyewearRig } from "./eyewear.js?v=4";
 import { FINANCE_BRANDS, FinanceBrandingRig } from "./finance_branding.js?v=3";
-import { FinanceVestRig } from "./finance_vest.js?v=2";
+import { FinanceVestRig, FinanceOvershirtRig } from "./finance_vest.js?v=4";
 
 export { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, FINANCE_BRANDS };
 
@@ -54,11 +54,12 @@ export const HAIR_STYLE_MESHES = {
 // Keep in step with GARMENT_STYLES in blender/scripts/avatar_anatomy.py
 export const GARMENT_STYLE_MESHES = {
   sweater: "Avatar_Garment_Sweater",
+  vest: "Avatar_Garment_Vest",
+  overshirt: "Avatar_Garment_Overshirt",
   tee: "Avatar_Garment_Tee",
   turtleneck: "Avatar_Garment_Turtleneck",
   hoodie: "Avatar_Garment_Hoodie",
   leather: "Avatar_Garment_Leather",
-  vest: "Avatar_Garment_Vest",
 };
 
 // Garment colours; "default" leaves every garment in the colour it was made in
@@ -445,6 +446,7 @@ export class AvatarController {
     this.brandingRig = new FinanceBrandingRig();
     this.branding = { ...this.brandingRig.config };
     this.vestRig = new FinanceVestRig();
+    this.overshirtRig = new FinanceOvershirtRig();
     this.activeHairColor = "chestnut";
     this.activeSkinTone = "light_warm";
     this.eyeConfig = { left: "hazel", right: "hazel", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" };
@@ -2664,7 +2666,7 @@ export class AvatarController {
               this.skinAgeUniforms.push(uAge);
               this.skinMakeupUniforms.push(mkU);
               this.skinDetailUniforms.push(detU);
-              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v27";
+              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v28";
               m.onBeforeCompile = (shader) => {
                 shader.uniforms.uAge = uAge;
                 shader.uniforms.uWrinkleMap   = { value: this.wrinkleTex };
@@ -2896,7 +2898,10 @@ export class AvatarController {
                          float aoJugular = exp(-0.5 * (jx1 * jx1 + jy1 * jy1)) * smoothstep(-0.005, 0.025, vHeadPos.z) * 0.15;
                          float sx1 = (axA - 0.056) / 0.024; float sy1 = (vHeadPos.y + 0.141) / 0.0085;
                          float aoSupraclav = exp(-0.5 * (sx1 * sx1 + sy1 * sy1)) * smoothstep(-0.020, 0.018, vHeadPos.z) * 0.12;
-                         float aoHairline = smoothstep(0.078, 0.114, vHeadPos.y) * 0.14;
+                         float hasHairRoots = step(0.5, dot(uHairRootSel, vec4(1.0)));
+                         float baldCrown = smoothstep(0.055, 0.118, vHeadPos.y) * (1.0 - hasHairRoots);
+                         gTZone = clamp(gTZone + baldCrown * 0.58, 0.0, 1.0);
+                         float aoHairline = smoothstep(0.078, 0.114, vHeadPos.y) * 0.14 * hasHairRoots;
                          float cavAO = clamp(1.0 - (aoNostril + aoOrbit + aoPhiltrum + aoMouthC + aoMento + aoSubChin + aoJugular + aoSupraclav + aoHairline), 0.45, 1.0);
                          vec3 aoRGB = vec3(pow(cavAO, 0.72), pow(cavAO, 1.15), pow(cavAO, 1.44));
                          diffuseColor.rgb *= aoRGB;
@@ -3300,11 +3305,14 @@ export class AvatarController {
     }
     const sweaterMeshInit = (this.styleMeshes[GARMENT_STYLE_MESHES.sweater] || []).find((o) => o && o.isMesh) || null;
     this.vestRig.attachToChest(this.bones.Chest || this.bones.Neck, this.avatarRoot, sweaterMeshInit, headMeshInit);
+    this.overshirtRig.attachToChest(this.bones.Chest || this.bones.Neck, this.avatarRoot, sweaterMeshInit, headMeshInit);
 
     const garmentMeshesByStyle = {};
     for (const [gKey, gName] of Object.entries(GARMENT_STYLE_MESHES)) {
       if (gKey === "vest") {
         garmentMeshesByStyle[gKey] = this.vestRig.getPrimaryMesh() ? [this.vestRig.getPrimaryMesh()] : [];
+      } else if (gKey === "overshirt") {
+        garmentMeshesByStyle[gKey] = this.overshirtRig.getPrimaryMesh() ? [this.overshirtRig.getPrimaryMesh()] : [];
       } else {
         garmentMeshesByStyle[gKey] = this.styleMeshes[gName] || [];
       }
@@ -3448,23 +3456,46 @@ export class AvatarController {
     if (!(style in GARMENT_STYLE_MESHES)) return;
     this.activeGarment = style;
     for (const [key, meshName] of Object.entries(GARMENT_STYLE_MESHES)) {
-      if (key === "vest") continue;
-      for (const o of this.styleMeshes[meshName] || []) o.visible = key === style;
+      if (key === "vest" || key === "overshirt") continue;
+      // Overshirt layers cleanly over the skinned & morphed GLB Turtleneck (tinted matte black)!
+      const vis = key === style || (style === "overshirt" && key === "turtleneck");
+      for (const o of this.styleMeshes[meshName] || []) o.visible = vis;
     }
     if (this.vestRig) this.vestRig.setVisible(style === "vest");
+    if (this.overshirtRig) this.overshirtRig.setVisible(style === "overshirt");
+    this._applyGarmentColors();
     if (this.brandingRig) this.brandingRig.syncGarmentSurface(this.activeGarment, this.activeGarmentColor);
   }
 
   setGarmentColor(colorKey) {
     if (!(colorKey in GARMENT_COLORS)) return;
     this.activeGarmentColor = colorKey;
-    const hex = GARMENT_COLORS[colorKey];
+    this._applyGarmentColors();
+    if (this.brandingRig) this.brandingRig.syncGarmentSurface(this.activeGarment, this.activeGarmentColor);
+  }
+
+  _applyGarmentColors() {
+    const hex = GARMENT_COLORS[this.activeGarmentColor];
+    const turtleObjs = this.styleMeshes[GARMENT_STYLE_MESHES.turtleneck] || [];
+    const turtleMats = new Set();
+    for (const o of turtleObjs) {
+      if (!o || !o.isMesh) continue;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m) turtleMats.add(m);
+      }
+    }
     for (const [material, original] of this.garmentMaterials || []) {
-      if (hex === null) material.color.copy(original);
-      else material.color.set(hex);
+      if (this.activeGarment === "overshirt" && turtleMats.has(material)) {
+        // Inner turtleneck under wool overshirt stays classic sleek jet-black!
+        material.color.setHex(0x0d0e12);
+      } else if (hex === null) {
+        material.color.copy(original);
+      } else {
+        material.color.set(hex);
+      }
     }
     if (this.vestRig) this.vestRig.setColor(hex);
-    if (this.brandingRig) this.brandingRig.syncGarmentSurface(this.activeGarment, this.activeGarmentColor);
+    if (this.overshirtRig) this.overshirtRig.setColor(hex);
   }
 
   setEyewear(partial = {}) {

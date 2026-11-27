@@ -11,6 +11,7 @@ import * as THREE from "three";
 export const EYEWEAR_STYLES = {
   none:        { label: "None" },
   analyst:     { label: "Analyst Round" },
+  navigator:   { label: "Gold Navigator" },
   wayfarer:    { label: "Executive Wayfarer" },
   browline:    { label: "Browline" },
   rectangular: { label: "Titanium Rect" },
@@ -154,6 +155,23 @@ function sampleLensContour(style, n = 64) {
       u = su * 0.0244;
       v = sv * 0.0148;
       v += su * 0.0007;
+    } else if (style === "navigator") {
+      // Sleek modern optical double-bridge Navigator (squared-rounded executive aviator, clear optical proportions!)
+      const pTop = 4.4;
+      const pBot = 2.6;
+      const p = sa >= 0 ? pTop : pBot;
+      const su = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / p);
+      const sv = Math.sign(sa) * Math.pow(Math.abs(sa), 2 / p);
+      u = su * 0.0252;
+      if (sa >= 0) {
+        // Crisp horizontal navigator brow bar with tiny gentle outer arch
+        v = sv * 0.0160 + Math.max(0, -su) * 0.0008;
+      } else {
+        // Generous softly rounded optical aviator lower rim matching modern gold navigator frames
+        const outerDrop = THREE.MathUtils.clamp((ca + 0.25) * 0.78, 0, 1);
+        v = sv * (0.0196 + 0.0024 * outerDrop);
+        u *= (0.98 + 0.03 * outerDrop);
+      }
     } else if (style === "aviator") {
       // Classic pilot teardrop dipping slightly toward outer cheek
       const rx = 0.0252;
@@ -382,7 +400,7 @@ export class EyewearRig {
   _applyFrameMaterial() {
     const spec = EYEWEAR_COLORS[this.activeColor] || EYEWEAR_COLORS.black;
     const isBrand = this.activeColor === "brand";
-    const isMetalStyle = this.activeStyle === "analyst" || this.activeStyle === "aviator" || this.activeStyle === "rectangular";
+    const isMetalStyle = this.activeStyle === "analyst" || this.activeStyle === "aviator" || this.activeStyle === "navigator" || this.activeStyle === "rectangular";
 
     if (spec.pattern === "tortoise") {
       this.frameMat.map = getTortoiseTexture();
@@ -505,13 +523,13 @@ export class EyewearRig {
     const lensCenterX = Math.max(0.0310, L.eyeX + 0.0010);
     const lensCenterY = L.eyeY - 0.0006;
     const frontZ = Math.max(L.bridgeZ + 0.0044, L.browZ + 0.0038, 0.0898);
-    const wrapAngle = style === "aviator" ? 0.095 : 0.072; // subtle anatomical wrap around cheeks
+    const wrapAngle = (style === "aviator" || style === "navigator") ? 0.092 : 0.072; // subtle anatomical wrap around cheeks
     const pantoscopicTilt = 0.070; // realistic ~4 deg downward optical tilt
 
-    const isWire = style === "analyst" || style === "aviator";
+    const isWire = style === "analyst" || style === "aviator" || style === "navigator";
     const isThin = style === "rectangular";
     const isBrowline = style === "browline";
-    const rimRadius = isWire ? 0.00105 : (isThin ? 0.00145 : (isBrowline ? 0.00110 : 0.00235));
+    const rimRadius = style === "navigator" ? 0.00086 : (isWire ? 0.00105 : (isThin ? 0.00145 : (isBrowline ? 0.00110 : 0.00235)));
 
     const contour = sampleLensContour(style, 64);
 
@@ -695,17 +713,17 @@ export class EyewearRig {
     bridgeMesh.castShadow = true;
     g.add(bridgeMesh);
 
-    // 6b. Iconic Double-Bridge Brow Bar for Aviators!
-    if (style === "aviator") {
-      const topBarY = 0.0158;
-      const tbL = toWorld(1, -0.010, topBarY);
-      const tbR = toWorld(-1, -0.010, topBarY);
+    // 6b. Iconic Double-Bridge Brow Bar for Aviators & Optical Navigators!
+    if (style === "aviator" || style === "navigator") {
+      const topBarY = style === "navigator" ? 0.0148 : 0.0158;
+      const tbL = toWorld(1, -0.011, topBarY);
+      const tbR = toWorld(-1, -0.011, topBarY);
       const topCurve = new THREE.CatmullRomCurve3([
         tbR,
-        new THREE.Vector3(0, tbL.y + 0.0010, tbL.z + 0.0012),
+        new THREE.Vector3(0, tbL.y + 0.0008, tbL.z + 0.0012),
         tbL,
       ]);
-      const topBarMesh = new THREE.Mesh(new THREE.TubeGeometry(topCurve, 16, 0.0011, 8, false), this.frameMat);
+      const topBarMesh = new THREE.Mesh(new THREE.TubeGeometry(topCurve, 16, style === "navigator" ? 0.00088 : 0.0011, 8, false), this.frameMat);
       topBarMesh.castShadow = true;
       g.add(topBarMesh);
     }
