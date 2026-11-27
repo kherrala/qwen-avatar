@@ -665,11 +665,11 @@ export class AvatarController {
 
   _setupLights() {
     // True Photographic Softbox Portrait Lighting (sculptural chiaroscuro modeling + crisp natural sheen!)
-    const hemi = new THREE.HemisphereLight(0xdce8ff, 0x352520, 0.14);
+    const hemi = new THREE.HemisphereLight(0xd4e2ff, 0x2e1f1a, 0.11);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff2e4, 2.55);
-    key.position.set(-1.55, 1.15, 0.92);
+    const key = new THREE.DirectionalLight(0xfff0df, 2.85);
+    key.position.set(-1.62, 1.22, 0.82);
     key.castShadow = true;
     const shadowRes = this.renderQuality === "ultra" ? 2048 : 1024;
     key.shadow.mapSize.set(shadowRes, shadowRes);
@@ -680,27 +680,27 @@ export class AvatarController {
     key.shadow.camera.right = 0.24;
     key.shadow.camera.top = 0.24;
     key.shadow.camera.bottom = -0.26;
-    key.shadow.bias = -0.00018;
-    key.shadow.normalBias = 0.0022;
+    key.shadow.bias = -0.00015;
+    key.shadow.normalBias = 0.0018;
     key.shadow.radius = softboxShadowRadius(key);
     this.scene.add(key);
 
     // Restrained cool studio fill (preserves true 3D nose/cheek/jaw modeling without flattening shadows!)
-    const fill = new THREE.DirectionalLight(0xb4ccf8, 0.34);
-    fill.position.set(1.75, 0.15, 0.72);
+    const fill = new THREE.DirectionalLight(0x9ebef2, 0.24);
+    fill.position.set(1.80, 0.12, 0.68);
     this.scene.add(fill);
 
     // Subtle warm under-chin clamshell reflector bounce (lifts neck slightly without erasing chin shadow!)
-    const bounce = new THREE.DirectionalLight(0xffd8be, 0.14);
+    const bounce = new THREE.DirectionalLight(0xffd0b0, 0.12);
     bounce.position.set(0.0, -0.95, 1.05);
     this.scene.add(bounce);
 
-    // Subtle back-rim separation lights (placed cleanly behind head so unshadowed rim doesn't wash jaw/neck through hair)
-    const rimR = new THREE.DirectionalLight(0xdceaff, 0.42);
+    // Crisp portrait back-rim separation lights (placed cleanly behind head for silky hair/jaw rim!)
+    const rimR = new THREE.DirectionalLight(0xdcecff, 0.58);
     rimR.position.set(0.72, 1.15, -1.65);
     this.scene.add(rimR);
 
-    const rimL = new THREE.DirectionalLight(0xffd6ac, 0.24);
+    const rimL = new THREE.DirectionalLight(0xffcfa2, 0.34);
     rimL.position.set(-0.85, 0.65, -1.55);
     this.scene.add(rimL);
 
@@ -718,14 +718,14 @@ export class AvatarController {
     if (!L) return;
     const configs = {
       rembrandt: {
-        bg: 0x0c1018, env: 0.26, exp: 1.02, backdrop: 0.10,
-        backdropGlow: [0.060, 0.082, 0.135],
-        hemi: [0xdce8ff, 0x352520, 0.14],
-        key:  [0xfff2e4, 2.50, [-1.55, 1.15, 0.92]],
-        fill: [0xb4ccf8, 0.32, [1.75, 0.15, 0.72]],
-        bounce: [0xffd8be, 0.14],
-        rimR: [0xdceaff, 0.42],
-        rimL: [0xffd6ac, 0.24],
+        bg: 0x0a0d14, env: 0.20, exp: 1.03, backdrop: 0.068,
+        backdropGlow: [0.055, 0.078, 0.130],
+        hemi: [0xd4e2ff, 0x2e1f1a, 0.11],
+        key:  [0xfff0df, 2.85, [-1.62, 1.22, 0.82]],
+        fill: [0x9ebef2, 0.24, [1.80, 0.12, 0.68]],
+        bounce: [0xffd0b0, 0.12],
+        rimR: [0xdcecff, 0.58],
+        rimL: [0xffcfa2, 0.34],
       },
       golden: {
         bg: 0x110d0b, env: 0.20, exp: 1.00, backdrop: 0.08,
@@ -813,7 +813,7 @@ export class AvatarController {
       // (grounds nostrils, eyelids, hair roots & collar without grey halos on sunlit cheeks)
       this.scenePass = new StudioScenePass(this.scene, this.camera, {
         samples: msaaSamples,
-        ao: q === "performance" ? null : { resolutionScale: q === "ultra" ? 0.5 : 0.4, intensity: 0.38, radius: 0.024, samples: q === "ultra" ? 12 : 8 },
+        ao: q === "performance" ? null : { resolutionScale: q === "ultra" ? 0.5 : 0.4, intensity: 0.42, radius: 0.022, samples: q === "ultra" ? 12 : 8 },
       });
       this.aoPass = this.scenePass.aoPass;
       this.composer.addPass(this.scenePass);
@@ -821,13 +821,13 @@ export class AvatarController {
       // Whisper-subtle optical bloom at half CSS resolution (4x-16x lower GPU fill-rate + silkier catchlight/neon halo!)
       const bw = Math.max(1, Math.floor(w * 0.5));
       const bh = Math.max(1, Math.floor(h * 0.5));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.048, 0.48, 0.96);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.055, 0.45, 0.94);
       this.bloomPass.enabled = q !== "performance";
       this.composer.addPass(this.bloomPass);
       this.bloomPass.setSize(bw, bh);
 
       // Studio DSLR Post-Grade: adaptive edge-clamped micro-sharpen + cyclorama backdrop glow + vignette + banding-free triangular dither!
-      const sharpAmt = q === "ultra" ? 0.18 : (q === "balanced" ? 0.12 : 0.0);
+      const sharpAmt = q === "ultra" ? 0.22 : (q === "balanced" ? 0.15 : 0.0);
       const PhotoGradeShader = {
         uniforms: {
           tDiffuse:      { value: null },
@@ -880,12 +880,15 @@ export class AvatarController {
             col.rgb += uBackdropGlow * (cycFalloff * bgMask * 0.48);
 
             // 3. Optical 85mm prime lens corner vignette
-            float vig = clamp(1.0 - r2 * 0.58, 0.66, 1.0);
+            float vig = clamp(1.0 - r2 * 0.62, 0.62, 1.0);
             col.rgb *= vig;
 
-            // 4. Subtle darkroom contrast curve in shadows & midtones
+            // 4. Photographic darkroom S-curve contrast + subtle warm-highlight / cool-shadow tonal finish
             col.rgb = max(col.rgb, vec3(0.0));
-            col.rgb = mix(col.rgb, col.rgb * col.rgb * (3.0 - 2.0 * clamp(col.rgb, 0.0, 1.0)), 0.09);
+            col.rgb = mix(col.rgb, col.rgb * col.rgb * (3.0 - 2.0 * clamp(col.rgb, 0.0, 1.0)), 0.13);
+            float pLum = dot(col.rgb, vec3(0.299, 0.587, 0.114));
+            vec3 gradeTint = mix(vec3(0.985, 0.992, 1.015), vec3(1.014, 1.003, 0.988), smoothstep(0.14, 0.68, pLum));
+            col.rgb *= gradeTint;
 
             // 5. Triangular-PDF dithered fine ISO 100 grain (zero 8-bit backdrop banding!)
             float tOff = fract(uTime) * 113.0;
@@ -1710,6 +1713,19 @@ export class AvatarController {
             if (m && /Garment_(Knit|Cotton|Fleece|Leather)_Mat/.test(m.name) && !this.garmentMaterials.has(m)) {
               this.garmentMaterials.set(m, m.color.clone());
             }
+            if (m) {
+              if (/Garment_(Knit|Cotton|Fleece)_Mat/.test(m.name)) {
+                m.envMapIntensity = 0.30;
+                if ("sheen" in m) {
+                  m.sheen = 0.38;
+                  m.sheenRoughness = 0.72;
+                  m.sheenColor = new THREE.Color(0xd8d6d4);
+                }
+              } else if (/Garment_Leather_Mat/.test(m.name)) {
+                m.roughness = Math.min(m.roughness ?? 0.42, 0.36);
+                m.envMapIntensity = 0.55;
+              }
+            }
           }
         }
         // Enable realistic studio shadow casting & receiving across head, ears, garment, brows & lashes!
@@ -1723,25 +1739,30 @@ export class AvatarController {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           mats.forEach((m) => {
             m.transparent = true;
-            m.opacity = 0.06;
-            m.roughness = 0.24;
+            m.opacity = 0.16;
+            m.roughness = 0.08;
             m.metalness = 0.0;
-            m.envMapIntensity = 0.08;
-            if ("clearcoat" in m) { m.clearcoat = 0.0; m.clearcoatRoughness = 1.0; }
-            if ("specularIntensity" in m) { m.specularIntensity = 0.18; }
+            m.envMapIntensity = 0.52;
+            if ("clearcoat" in m) { m.clearcoat = 0.65; m.clearcoatRoughness = 0.06; }
+            if ("specularIntensity" in m) { m.specularIntensity = 0.85; }
             m.depthWrite = false;
           });
           obj.renderOrder = 3;
         } else if (obj.name.includes("Avatar_Caruncles")) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach((m) => { m.roughness = 0.24; m.metalness = 0.0; m.envMapIntensity = 0.22; });
+          mats.forEach((m) => {
+            m.roughness = 0.16;
+            m.metalness = 0.0;
+            m.envMapIntensity = 0.38;
+            if ("clearcoat" in m) { m.clearcoat = 0.40; m.clearcoatRoughness = 0.10; }
+          });
         } else if (obj.name.includes("Avatar_Tongue")) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           mats.forEach((m) => {
-            m.roughness = 0.24;
+            m.roughness = 0.18;
             m.metalness = 0.0;
-            m.envMapIntensity = 0.28;
-            if ("clearcoat" in m) { m.clearcoat = 0.30; m.clearcoatRoughness = 0.14; }
+            m.envMapIntensity = 0.34;
+            if ("clearcoat" in m) { m.clearcoat = 0.45; m.clearcoatRoughness = 0.10; }
             addMouthDepthShade(m, "tongue");
           });
         } else if (obj.name.includes("Avatar_Teeth")) {
@@ -1749,13 +1770,13 @@ export class AvatarController {
           mats.forEach((m) => {
             m.metalness = 0.0;
             if (m.name && m.name.includes("Teeth")) {
-              m.roughness = 0.18;
-              m.envMapIntensity = 0.26;
-              if ("clearcoat" in m) { m.clearcoat = 0.35; m.clearcoatRoughness = 0.10; }
+              m.roughness = 0.15;
+              m.envMapIntensity = 0.34;
+              if ("clearcoat" in m) { m.clearcoat = 0.48; m.clearcoatRoughness = 0.08; }
             } else {
-              m.roughness = 0.32;
-              m.envMapIntensity = 0.22;
-              if ("clearcoat" in m) { m.clearcoat = 0.28; m.clearcoatRoughness = 0.14; }
+              m.roughness = 0.26;
+              m.envMapIntensity = 0.28;
+              if ("clearcoat" in m) { m.clearcoat = 0.38; m.clearcoatRoughness = 0.12; }
             }
             addMouthDepthShade(m, "teeth");
           });
@@ -1791,9 +1812,10 @@ export class AvatarController {
               m.transparent = true;
               m.depthWrite = false;
               m.alphaTest = 0.01;
-              m.roughness = 0.88;
+              m.roughness = 0.78;
               m.metalness = 0.0;
-              if (m.normalScale) m.normalScale.set(0.28, 0.28);
+              m.envMapIntensity = 0.14;
+              if (m.normalScale) m.normalScale.set(0.32, 0.32);
               obj.renderOrder = 2;
               this.beardMaterials.push(m);
             } else if (obj.name.includes("Hair")) {
@@ -1815,17 +1837,17 @@ export class AvatarController {
                   : fullName.includes("Slick") ? 0.26
                   : 0.22;
                 const hm = m.clone();
-                hm.alphaTest = 0.36;
+                hm.alphaTest = 0.41;
                 hm.transparent = false;
                 hm.depthWrite = true;
                 // Plain alpha cut-out, no alpha-to-coverage: with coverage on, every faint strand fragment in
                 // every card layer is fully lit instead of discarded (+25 ms per frame at 2560x1600)
                 hm.alphaToCoverage = false;
-                // Deep natural matte-satin hair roughness + low IBL env reflection (zero plastic/grey glaze!)
-                hm.roughness = 0.90;
+                // Natural silky human hair roughness + restrained IBL (anisotropic Kajiya-Kay drives true sheen!)
+                hm.roughness = 0.74;
                 hm.metalness = 0.0;
-                hm.envMapIntensity = 0.10;
-                if (hm.normalScale) hm.normalScale.set(0.45, 0.45);
+                hm.envMapIntensity = 0.13;
+                if (hm.normalScale) hm.normalScale.set(0.58, 0.58);
 
                 const hairU = {
                   uHairTime:   { value: 0.0 },
@@ -1841,7 +1863,7 @@ export class AvatarController {
                   uHairChain:  { value: this._hairChainNodes },
                 };
                 this.hairPhysicsUniforms.push(hairU);
-                hm.customProgramCacheKey = () => "avatar_hair_physics_v15";
+                hm.customProgramCacheKey = () => "avatar_hair_physics_v17";
                 hm.onBeforeCompile = (shader) => {
                   Object.assign(shader.uniforms, hairU);
                   shader.vertexShader = shader.vertexShader
@@ -1863,7 +1885,8 @@ export class AvatarController {
                          attribute vec2 uv1;
                        #endif
                        varying vec3 vHairPos;
-                       varying vec3 vHairStrandDirView;`
+                       varying vec3 vHairStrandDirView;
+                       varying float vHairStrandVar;`
                     )
                     .replace(
                       "#include <begin_vertex>",
@@ -2138,6 +2161,7 @@ export class AvatarController {
                        }
                        transformed = nextPos;
                        vHairPos = nextPos;
+                       vHairStrandVar = uv1.x;
                        // Smooth artifact-free downward/radial strand tangent in view space (skinned with Head bone!)
                        vec3 localStrand = normalize(mix(vec3(0.0, -1.0, 0.0), normalize(vec3(nextPos.x, -0.35, nextPos.z) + vec3(0.0, -0.01, 0.0)), smoothstep(0.055, 0.115, nextPos.y)));
                        #ifdef USE_SKINNING
@@ -2150,26 +2174,33 @@ export class AvatarController {
                       "#include <common>",
                       `#include <common>
                        varying vec3 vHairPos;
-                       varying vec3 vHairStrandDirView;`
+                       varying vec3 vHairStrandDirView;
+                       varying float vHairStrandVar;`
                     )
                     .replace(
                       "#include <map_fragment>",
                       `#include <map_fragment>
                        #ifdef USE_MAP
-                         // 1. Natural root-depth AO along strand length
-                         float rootAO = mix(0.82, 1.0, smoothstep(0.98, 0.60, vMapUv.y));
-                         // 2. True 3D Volumetric Multi-Layer Self-Occlusion: deep inner under-hair near
+                         // 1. Per-lock organic melanin/brightness variation + fine individual fiber striation!
+                         float lockVar = clamp(vHairStrandVar, 0.0, 1.0) - 0.5;
+                         float fineFiber = sin(vMapUv.x * 165.0 + vHairStrandVar * 31.4) * 0.045
+                                         + sin(vMapUv.x * 340.0 + vHairStrandVar * 17.2) * 0.025;
+                         vec3 melaninShift = vec3(1.0 + lockVar * 0.24, 1.0 + lockVar * 0.18, 1.0 + lockVar * 0.11);
+                         diffuseColor.rgb *= melaninShift * (1.0 + fineFiber);
+                         // 2. Natural root-depth AO along strand length (rich darker roots -> subtly sunlit tips)
+                         float rootAO = mix(0.68, 1.04, smoothstep(0.98, 0.48, vMapUv.y));
+                         // 3. True 3D Volumetric Multi-Layer Self-Occlusion: deep inner under-hair near
                          //    nape/skull/behind-ears sits naturally shaded beneath the sunlit outer canopy!
                          float rAxis = length(vHairPos.xz - vec2(0.0, -0.012));
-                         float lowZone = smoothstep(0.08, -0.02, vHairPos.y);
-                         float innerVolAO = mix(0.56, 1.0, smoothstep(0.050, 0.094, rAxis));
-                         diffuseColor.rgb *= rootAO * mix(1.0, innerVolAO, 0.35 + 0.65 * lowZone);
+                         float lowZone = smoothstep(0.085, -0.02, vHairPos.y);
+                         float innerVolAO = mix(0.46, 1.0, smoothstep(0.050, 0.095, rAxis));
+                         diffuseColor.rgb *= rootAO * mix(1.0, innerVolAO, 0.42 + 0.58 * lowZone);
                        #endif`
                     )
                     .replace(
                       "#include <lights_fragment_end>",
                       `#include <lights_fragment_end>
-                       // Artifact-free Shifted-Tangent Kajiya-Kay Dual-Lobe Anisotropic Hair Specular + Dual Studio Rim Halo!
+                       // Artifact-free Shifted-Tangent Kajiya-Kay Dual-Lobe Anisotropic Hair Specular + Translucent Studio Rim!
                        #if defined(USE_MAP) && (NUM_DIR_LIGHTS > 0)
                        {
                          vec3 Vh = normalize(geometryViewDir);
@@ -2181,32 +2212,36 @@ export class AvatarController {
                          vec3 H_key = normalize(L_key + Vh);
                          float ndl = max(dot(Nh, L_key), 0.0);
                          float fiberLum = dot(diffuseColor.rgb, vec3(0.30, 0.59, 0.11));
-                         float fiberMask = smoothstep(0.04, 0.34, fiberLum);
-                         float crownBand = sin(vMapUv.y * 3.14159) * smoothstep(0.05, 0.32, vMapUv.y);
-                         // Primary cuticle reflection (shifted slightly toward root) + Secondary rich color-tinted internal band
-                         vec3 T1 = normalize(Th - Nh * (0.08 - 0.05 * fiberLum));
-                         vec3 T2 = normalize(Th + Nh * (0.14 + 0.04 * fiberLum));
+                         float fiberMask = smoothstep(0.02, 0.26, fiberLum);
+                         float lockShift = (clamp(vHairStrandVar, 0.0, 1.0) - 0.5) * 0.08;
+                         float fiberSpark = 0.78 + 0.22 * sin(vMapUv.x * 210.0 + vHairStrandVar * 23.0);
+                         float crownBand = sin(clamp(vMapUv.y, 0.02, 0.98) * 3.14159) * smoothstep(0.03, 0.24, vMapUv.y);
+                         // Primary crisp cuticle sheen (shifted toward root) + Secondary rich melanin-tinted internal scatter band
+                         vec3 T1 = normalize(Th - Nh * (0.09 - 0.04 * fiberLum + lockShift));
+                         vec3 T2 = normalize(Th + Nh * (0.15 + 0.04 * fiberLum - lockShift * 0.6));
                          float tdh1 = dot(T1, H_key);
                          float tdh2 = dot(T2, H_key);
-                         float kk1 = pow(sqrt(max(0.0, 1.0 - tdh1 * tdh1)), 86.0) * 0.058;
-                         float kk2 = pow(sqrt(max(0.0, 1.0 - tdh2 * tdh2)), 32.0) * 0.082;
-                         float specEnv = smoothstep(0.0, 0.25, ndl) * fiberMask * crownBand;
-                         vec3 primaryTint = mix(diffuseColor.rgb, vec3(0.95, 0.93, 0.90), 0.42);
-                         vec3 secondaryTint = clamp(diffuseColor.rgb * 1.45 + vec3(0.06), 0.0, 1.0);
+                         float kk1 = pow(sqrt(max(0.0, 1.0 - tdh1 * tdh1)), 76.0) * 0.21;
+                         float kk2 = pow(sqrt(max(0.0, 1.0 - tdh2 * tdh2)), 24.0) * 0.26;
+                         float specEnv = smoothstep(-0.05, 0.28, ndl) * fiberMask * (0.28 + 0.72 * crownBand) * fiberSpark;
+                         vec3 primaryTint = mix(diffuseColor.rgb * 1.25 + vec3(0.10), vec3(0.98, 0.95, 0.92), 0.55);
+                         vec3 secondaryTint = clamp(diffuseColor.rgb * 1.65 + vec3(0.06, 0.04, 0.02), 0.0, 1.0);
                          reflectedLight.directSpecular += C_key * (primaryTint * kk1 + secondaryTint * kk2) * specEnv;
 
-                         // Soft dual back-rim hair silhouette halo (key-side & fill-side studio separation!)
-                         float rimFres = pow(1.0 - clamp(abs(dot(Nh, Vh)), 0.0, 1.0), 3.0);
+                         // Soft dual back-rim translucent hair silhouette halo (warm & cool studio separation!)
+                         float rimFres = pow(1.0 - clamp(abs(dot(Nh, Vh)), 0.0, 1.0), 2.6);
                          #if NUM_DIR_LIGHTS > 3
                          {
                            float rimWrap = smoothstep(-0.35, 0.65, dot(Nh, directionalLights[3].direction));
-                           reflectedLight.directDiffuse += directionalLights[3].color * diffuseColor.rgb * (rimFres * (0.045 + 0.065 * rimWrap));
+                           vec3 transTintR = mix(diffuseColor.rgb * 1.35 + vec3(0.04), vec3(1.0), 0.18);
+                           reflectedLight.directDiffuse += directionalLights[3].color * transTintR * (rimFres * (0.08 + 0.14 * rimWrap));
                          }
                          #endif
                          #if NUM_DIR_LIGHTS > 4
                          {
                            float rimWrapL = smoothstep(-0.35, 0.65, dot(Nh, directionalLights[4].direction));
-                           reflectedLight.directDiffuse += directionalLights[4].color * diffuseColor.rgb * (rimFres * (0.030 + 0.045 * rimWrapL));
+                           vec3 transTintL = mix(diffuseColor.rgb * 1.45 + vec3(0.05, 0.03, 0.01), vec3(1.0, 0.92, 0.84), 0.20);
+                           reflectedLight.directDiffuse += directionalLights[4].color * transTintL * (rimFres * (0.06 + 0.11 * rimWrapL));
                          }
                          #endif
                        }
@@ -2295,8 +2330,9 @@ export class AvatarController {
               m.transparent = true;
               m.depthWrite = false;
               m.alphaTest = 0.01;
-              m.roughness = 0.74;
+              m.roughness = 0.62;
               m.metalness = 0.0;
+              m.envMapIntensity = 0.18;
               obj.renderOrder = 2;
               this.browMaterials.push(m);
             } else if (obj.name.includes("Eyelashes")) {
@@ -2346,7 +2382,7 @@ export class AvatarController {
             }
           });
         }
-        // Restrained Natural Optical Cornea Dome (KILL glTF clearcoat mirror varnish -> delicate pinpoint catchlight ONLY!)
+        // Optical Living Cornea Dome (crisp studio octabox catchlight + secondary fill spark + subtle wet Fresnel rim!)
         if (obj.name.includes("Cornea_")) {
           const origC = Array.isArray(obj.material) ? obj.material[0] : obj.material;
           if (origC) {
@@ -2356,12 +2392,12 @@ export class AvatarController {
             cm.opacity = 1.0;
             cm.blending = THREE.AdditiveBlending;
             cm.depthWrite = false;
-            cm.roughness = 0.18;
+            cm.roughness = 0.12;
             cm.metalness = 0.0;
             cm.envMapIntensity = 0.0;
             if ("clearcoat" in cm) { cm.clearcoat = 0.0; cm.clearcoatRoughness = 1.0; }
             if ("specularIntensity" in cm) { cm.specularIntensity = 0.0; }
-            cm.customProgramCacheKey = () => "avatar_cornea_optical_v3";
+            cm.customProgramCacheKey = () => "avatar_cornea_optical_v5";
             cm.onBeforeCompile = (shader) => {
               shader.vertexShader = shader.vertexShader
                 .replace("#include <common>", "#include <common>\nvarying vec2 vCorneaUv;")
@@ -2371,25 +2407,26 @@ export class AvatarController {
                 .replace(
                   "#include <lights_fragment_end>",
                   `#include <lights_fragment_end>
-                   // Suppress all diffuse, env wash & broad gloss -> ONLY a tiny natural studio catchlight spark!
+                   // Suppress all diffuse & broad wash -> razor-crisp studio octabox catchlight + fill spark + wet rim!
                    reflectedLight.directDiffuse = vec3(0.0);
                    reflectedLight.indirectDiffuse = vec3(0.0);
                    reflectedLight.indirectSpecular = vec3(0.0);
                    vec3 optSpec = vec3(0.0);
                    vec3 Vc = normalize(geometryViewDir);
-                   float lidMaskC = smoothstep(0.24, 0.41, vCorneaUv.y);
+                   float lidMaskC = smoothstep(0.24, 0.42, vCorneaUv.y);
                    float radC = length(vCorneaUv - vec2(0.5));
-                   float domeMask = smoothstep(0.42, 0.22, radC) * lidMaskC;
+                   float domeMask = smoothstep(0.42, 0.21, radC) * lidMaskC;
                    #if NUM_DIR_LIGHTS > 0
                    {
                      vec3 L0 = directionalLights[0].direction;
                      vec3 C0 = directionalLights[0].color;
                      vec3 H0 = normalize(L0 + Vc);
                      float ndh0 = max(dot(normal, H0), 0.0);
-                     // Delicate photographic pinpoint catchlight (zero glass-marble shine, zero bloom blowout!)
-                     float octaCore = smoothstep(0.9968, 0.9990, ndh0) * 0.28;
-                     float pin0 = pow(ndh0, 680.0) * 0.18;
-                     optSpec += C0 * (octaCore + pin0) * domeMask;
+                     // Razor-crisp photographic studio octabox catchlight + pinpoint specular core
+                     float octaCore = smoothstep(0.9960, 0.9990, ndh0) * 0.95;
+                     float pin0 = pow(ndh0, 620.0) * 0.48;
+                     float softHalo = pow(ndh0, 150.0) * 0.025;
+                     optSpec += C0 * (octaCore + pin0 + softHalo) * domeMask;
                    }
                    #endif
                    #if NUM_DIR_LIGHTS > 1
@@ -2398,12 +2435,12 @@ export class AvatarController {
                      vec3 C1 = directionalLights[1].color;
                      vec3 H1 = normalize(L1 + Vc);
                      float ndh1 = max(dot(normal, H1), 0.0);
-                     optSpec += C1 * (pow(ndh1, 420.0) * 0.06) * domeMask;
+                     optSpec += C1 * (smoothstep(0.9968, 0.9992, ndh1) * 0.24 + pow(ndh1, 420.0) * 0.14) * domeMask;
                    }
                    #endif
-                   // Barely-perceptible micro-Fresnel strictly at extreme grazing angles
-                   float fresC = pow(1.0 - clamp(dot(normal, Vc), 0.0, 1.0), 6.0) * 0.012 * domeMask;
-                   optSpec += vec3(0.92, 0.96, 1.0) * fresC;
+                   // Subtle wet tear-film corneal grazing Fresnel
+                   float fresC = pow(1.0 - clamp(dot(normal, Vc), 0.0, 1.0), 5.2) * 0.036 * domeMask;
+                   optSpec += vec3(0.96, 0.97, 1.0) * fresC;
                    reflectedLight.directSpecular = optSpec;`
                 );
             };
@@ -2414,18 +2451,18 @@ export class AvatarController {
             obj.receiveShadow = false;
           }
         }
-        // Clone eye material per side (L/R) & inject live Eye Color, Heterochromia, Matte Fibrous Iris & Soft Non-Glossy Sclera!
+        // Clone eye material per side (L/R) & inject live Eye Color, Heterochromia, Wet Sclera, Fibrous Iris & Caustics!
         if (obj.name.includes("Eye_")) {
           const side = obj.name.includes("Eye_L") ? "L" : "R";
           const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
           if (origMat) {
             const m = origMat.clone();
-            // Soft natural non-glossy eyeball (zero clearcoat plastic shine!)
-            m.roughness = 0.56;
+            // Wet natural ivory tear-film sclera + recessed matte fibrous iris (driven per-zone in shader)
+            m.roughness = 0.28;
             m.metalness = 0.0;
-            m.envMapIntensity = 0.05;
+            m.envMapIntensity = 0.14;
             if ("clearcoat" in m) { m.clearcoat = 0.0; m.clearcoatRoughness = 1.0; }
-            if ("specularIntensity" in m) { m.specularIntensity = 0.12; }
+            if ("specularIntensity" in m) { m.specularIntensity = 0.36; }
             const eKey = side === "L" ? this.eyeConfig.left : (this.eyeConfig.heterochromia ? this.eyeConfig.right : this.eyeConfig.left);
             const eHex = (EYE_COLORS[eKey] ?? EYE_COLORS.hazel).rgb;
             const cyHex = CYBER_NEONS[this.eyeConfig.cyberColor] ?? CYBER_NEONS.cyan;
@@ -2436,7 +2473,7 @@ export class AvatarController {
               uPupilScale: { value: 1.0 },
             };
             this.eyeUniforms[side] = eyeU;
-            m.customProgramCacheKey = () => "avatar_eye_cyber_v4";
+            m.customProgramCacheKey = () => "avatar_eye_cyber_v6";
             m.onBeforeCompile = (shader) => {
               Object.assign(shader.uniforms, eyeU);
               shader.fragmentShader = shader.fragmentShader
@@ -2468,7 +2505,7 @@ export class AvatarController {
                          vec3 eT = normalize((dPx * dUy.y - dPy * dUx.y) / detE);
                          vec3 eB = normalize((dPy * dUx.x - dPx * dUy.x) / detE);
                          vec3 vDirE = normalize(vViewPosition);
-                         vec2 parallaxOff = vec2(dot(vDirE, eT), dot(vDirE, eB)) * (-0.014 * corneaZone);
+                         vec2 parallaxOff = vec2(dot(vDirE, eT), dot(vDirE, eB)) * (-0.016 * corneaZone);
                          eyeUv += parallaxOff;
                        }
                        // 2. Living Dynamic Pupil Dilation (expands/contracts iris radially around pupil margin!)
@@ -2490,40 +2527,44 @@ export class AvatarController {
                      float irisMask = smoothstep(0.098, 0.118, eR) * smoothstep(0.258, 0.228, eR);
                      if (irisMask > 0.005) {
                        float fibLum = dot(diffuseColor.rgb, vec3(0.35, 0.50, 0.15));
-                       float limbus = smoothstep(0.258, 0.215, eR);
-                       // Opposite-side subsurface corneal caustic illumination (key light from top-left focuses warm glow on bottom-right iris!)
-                       float caustic = 0.84 + 0.34 * clamp(eD.x * 2.4 + eD.y * 2.6 + 0.15, 0.0, 1.0);
-                       vec3 recolored = uIrisColor * (0.26 + fibLum * 3.6) * (0.38 + 0.62 * limbus) * caustic;
-                       diffuseColor.rgb = mix(diffuseColor.rgb, recolored, irisMask * 0.90);
+                       float fibContrast = pow(clamp(fibLum * 1.42, 0.0, 1.0), 1.18);
+                       float limbus = smoothstep(0.258, 0.212, eR);
+                       // Inner collarette amber-gold warmth + deep dark limbal ring + opposite-side corneal caustic focus!
+                       float collarette = exp(-0.5 * pow((eR - 0.145) / 0.028, 2.0));
+                       float caustic = 0.78 + 0.58 * clamp(eD.x * 2.5 + eD.y * 2.8 + 0.16, 0.0, 1.0);
+                       vec3 irisTint = mix(uIrisColor, uIrisColor * vec3(1.18, 1.06, 0.86), collarette * 0.35);
+                       vec3 recolored = irisTint * (0.22 + fibContrast * 3.15) * (0.28 + 0.72 * limbus) * caustic;
+                       diffuseColor.rgb = mix(diffuseColor.rgb, recolored, irisMask * 0.92);
                      }
                      // Deep velvety black pupil (never washed out!)
-                     float pupilMask = smoothstep(0.110, 0.094, eR);
-                     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.008, 0.008, 0.010), pupilMask);
+                     float pupilMask = smoothstep(0.109, 0.093, eR);
+                     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.005, 0.005, 0.007), pupilMask);
 
-                     // 3. Soft Sclera Corner Warmth + Curved Upper Eyelid/Lash Cast Shadow + Orbital Socket AO!
+                     // 3. Natural Warm Ivory Sclera + Corner Warmth + Curved Upper Eyelid/Lash Cast Shadow + Orbital Socket AO!
+                     diffuseColor.rgb = mix(diffuseColor.rgb * vec3(1.03, 0.99, 0.94), diffuseColor.rgb, gEyeIrisZone);
                      float scleraWarm = smoothstep(0.265, 0.43, eR0);
-                     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.89, 0.86), scleraWarm * 0.42);
-                     // Realistic curved upper-eyelid cast shadow across the upper ~32% of sclera & iris!
-                     float lidArcY = 0.45 - 0.18 * (eD0.x * eD0.x) * 4.0;
-                     float upperLidAO = 1.0 - 0.46 * smoothstep(lidArcY, lidArcY - 0.22, vMapUv.y);
+                     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.04, 0.86, 0.82), scleraWarm * 0.50);
+                     // Realistic curved upper-eyelid cast shadow across the upper ~34% of sclera & iris!
+                     float lidArcY = 0.46 - 0.19 * (eD0.x * eD0.x) * 4.0;
+                     float upperLidAO = 1.0 - 0.56 * smoothstep(lidArcY, lidArcY - 0.22, vMapUv.y);
                      // Soft lower-lid & orbital-corner ambient occlusion so eyeball sits deeply in socket
-                     float cornerAO = 1.0 - 0.22 * smoothstep(0.28, 0.44, eR0);
+                     float cornerAO = 1.0 - 0.28 * smoothstep(0.27, 0.44, eR0);
                      diffuseColor.rgb *= upperLidAO * cornerAO;
                    #endif`
                 )
                 .replace(
                   "#include <roughnessmap_fragment>",
                   `#include <roughnessmap_fragment>
-                   // Matte fibrous iris & softly satin natural sclera (zero wet plastic gloss!)
-                   roughnessFactor = mix(0.54, 0.92, gEyeIrisZone);`
+                   // Wet tear-film satin sclera vs matte fibrous recessed iris!
+                   roughnessFactor = mix(0.26, 0.90, gEyeIrisZone);`
                 )
                 .replace(
                   "#include <lights_fragment_end>",
                   `#include <lights_fragment_end>
-                   // Keep eyeball specular softly restrained so eyes look organic rather than glossy glass!
-                   float innerSpecKeep = 1.0 - gEyeIrisZone * 0.95;
-                   reflectedLight.directSpecular *= innerSpecKeep * 0.15;
-                   reflectedLight.indirectSpecular *= innerSpecKeep * 0.12;`
+                   // Warm wet tear-film sheen on sclera while optical cornea handles iris catchlights cleanly!
+                   float innerSpecKeep = 1.0 - gEyeIrisZone * 0.96;
+                   reflectedLight.directSpecular *= innerSpecKeep * 0.42;
+                   reflectedLight.indirectSpecular *= vec3(1.04, 0.99, 0.93) * (innerSpecKeep * 0.22);`
                 )
                 .replace(
                   "#include <emissivemap_fragment>",
@@ -2567,11 +2608,11 @@ export class AvatarController {
                 m.clearcoatRoughness = 1.0;
               }
               if ("specularIntensity" in m) {
-                m.specularIntensity = 0.62;
+                m.specularIntensity = 0.76;
               }
-              m.envMapIntensity = 0.42;
+              m.envMapIntensity = 0.48;
               if (m.normalScale && m.name.includes("Skin")) {
-                m.normalScale.set(0.42, 0.42);
+                m.normalScale.set(0.56, 0.56);
               }
               this.skinMaterials.push(m);
             }
@@ -2612,7 +2653,7 @@ export class AvatarController {
               this.skinAgeUniforms.push(uAge);
               this.skinMakeupUniforms.push(mkU);
               this.skinDetailUniforms.push(detU);
-              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v25";
+              m.customProgramCacheKey = () => "avatar_skin_cyberpunk_v27";
               m.onBeforeCompile = (shader) => {
                 shader.uniforms.uAge = uAge;
                 shader.uniforms.uWrinkleMap   = { value: this.wrinkleTex };
@@ -2650,12 +2691,12 @@ export class AvatarController {
                   `mapN.xy *= normalScale;
                    // Reuse cached pore, makeup, scar & cyberware samples from map_fragment!
                    float detMask = clamp(uSkinDetail, 0.0, 1.8) * (1.0 - clamp(gCyberMask, 0.0, 1.0));
-                   vec2 skinMicroN = (gPoreMid * (0.12 * gPoreZone) + gPoreFine * (0.10 * gPoreZone)) * (1.0 - gLipMask * 0.92);
+                   vec2 skinMicroN = (gPoreMid * (0.21 * gPoreZone) + gPoreFine * (0.17 * gPoreZone)) * (1.0 - gLipMask * 0.90);
                    if (gLipMask > 0.01) {
                      // Delicate vertical/organic lip micro-creases (breaks up specular cleanly like real lips!)
-                     vec2 lipGrainN = texture2D(uMicroPoreMap, vec2(vNormalMapUv.x * 16.0, vNormalMapUv.y * 3.8)).xy * 2.0 - 1.0;
-                     skinMicroN.x += lipGrainN.x * gLipMask * 0.11;
-                     skinMicroN.y += lipGrainN.y * gLipMask * 0.03;
+                     vec2 lipGrainN = texture2D(uMicroPoreMap, vec2(vNormalMapUv.x * 18.0, vNormalMapUv.y * 4.0)).xy * 2.0 - 1.0;
+                     skinMicroN.x += lipGrainN.x * gLipMask * 0.18;
+                     skinMicroN.y += lipGrainN.y * gLipMask * 0.04;
                    }
                    mapN.xy += skinMicroN * detMask;
                    // Dynamic Expression Tension Wrinkles + Mature Age Wrinkles (uniform-guarded zero-cost skip when neutral!)
@@ -2807,35 +2848,46 @@ export class AvatarController {
                          gPoreFine = texture2D(uMicroPoreMap, uvRot2 * 17.5 + vec2(0.11, 0.63)).xy * 2.0 - 1.0;
                          gSkinPoreDepth = clamp((length(gPoreMid) * 0.72 + length(gPoreFine) * 0.68) * 1.10, 0.0, 1.0) * (gPoreZone * 0.85) * (1.0 - gLipMask * 0.92);
 
-                         // Refined living vascular (hemoglobin) + melanin chromophores (avoids blotchy double-mottling!)
+                         // Refined living vascular (hemoglobin) + melanin chromophores + natural 3-zone facial color temperature!
                          diffuseColor.rgb *= vec3(
-                           1.0 + mHemo * 0.055 - mMelan * 0.028,
-                           1.0 - mHemo * 0.024 - mMelan * 0.034,
-                           1.0 - mHemo * 0.038 - mMelan * 0.042
+                           1.0 + mHemo * 0.068 - mMelan * 0.032,
+                           1.0 - mHemo * 0.028 - mMelan * 0.038,
+                           1.0 - mHemo * 0.044 - mMelan * 0.048
                          );
-                         diffuseColor.rgb *= (1.0 - gSkinPoreDepth * 0.038 * detS);
+                         diffuseColor.rgb *= (1.0 - gSkinPoreDepth * 0.064 * detS);
 
-                         // Subtle Anatomical Subdermal Color Zones & Restrained Micro-Cavity AO
-                         // (let real softbox shadows + contact AO sculpt orbital/submental planes cleanly!)
+                         // Natural 3-zone portrait facial color temperature (warm golden forehead, rosy mid-face hemoglobin, cooler under-jaw)
+                         float zoneFore = smoothstep(0.038, 0.078, vHeadPos.y) * frA * detS;
+                         float zoneMid  = clamp(gNose * 0.65 + gCheek * 0.45 + gChin * 0.25, 0.0, 1.0) * detS * mix(1.0, 0.72, clamp(uMasculine, 0.0, 1.0));
+                         float zoneJaw  = smoothstep(-0.045, -0.088, vHeadPos.y) * smoothstep(-0.145, -0.095, vHeadPos.y) * frA * detS;
+                         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.016, 1.006, 0.984), clamp(zoneFore * 0.55, 0.0, 0.55));
+                         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.038, 0.962, 0.950), clamp(zoneMid * 0.48, 0.0, 0.48));
+                         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.984, 0.990, 1.008), clamp(zoneJaw * 0.35, 0.0, 0.35));
+
+                         // Subtle Anatomical Subdermal Color Zones & Hemoglobin-Shifted Micro-Cavity AO
                          float alarCap = exp(-0.5 * (((axA - 0.011) / 0.008) * ((axA - 0.011) / 0.008) + ((vHeadPos.y + 0.012) / 0.007) * ((vHeadPos.y + 0.012) / 0.007))) * frA * detS;
-                         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.04, 0.92, 0.90), clamp(alarCap * 0.18, 0.0, 0.18));
+                         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.90, 0.88), clamp(alarCap * 0.24, 0.0, 0.24));
                          float ueThin = exp(-0.5 * (((axA - 0.028) / 0.014) * ((axA - 0.028) / 0.014) + ((vHeadPos.y - 0.011) / 0.0055) * ((vHeadPos.y - 0.011) / 0.0055))) * frA * detS;
-                         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.97, 0.96, 0.99), clamp(ueThin * 0.10, 0.0, 0.10));
+                         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.96, 0.95, 0.99), clamp(ueThin * 0.14, 0.0, 0.14));
 
                          float nx1 = (axA - 0.0062) / 0.0055; float ny1 = (vHeadPos.y + 0.0168) / 0.0045;
-                         float aoNostril = exp(-0.5 * (nx1 * nx1 + ny1 * ny1)) * smoothstep(0.072, 0.090, vHeadPos.z) * 0.18;
-                         float ex1 = (axA - 0.029) / 0.0145; float ey1 = (vHeadPos.y - 0.030) / 0.0065;
-                         float aoOrbit = exp(-0.5 * (ex1 * ex1 + ey1 * ey1)) * frA * 0.10;
+                         float aoNostril = exp(-0.5 * (nx1 * nx1 + ny1 * ny1)) * smoothstep(0.072, 0.090, vHeadPos.z) * 0.28;
+                         float ex1 = (axA - 0.029) / 0.0145; float ey1 = (vHeadPos.y - 0.031) / 0.0062;
+                         float aoOrbit = exp(-0.5 * (ex1 * ex1 + ey1 * ey1)) * frA * 0.18;
+                         float px1 = axA / 0.0045; float py1 = (vHeadPos.y + 0.0255) / 0.0055;
+                         float aoPhiltrum = exp(-0.5 * (px1 * px1 + py1 * py1)) * frA * 0.06;
                          float lx1 = (axA - 0.0235) / 0.0055; float ly1 = (vHeadPos.y + 0.0435) / 0.0048;
-                         float aoMouthC = exp(-0.5 * (lx1 * lx1 + ly1 * ly1)) * frA * 0.08;
-                         float aoSubChin = smoothstep(-0.075, -0.098, vHeadPos.y) * smoothstep(-0.125, -0.098, vHeadPos.y) * smoothstep(0.010, 0.055, vHeadPos.z) * 0.10;
+                         float aoMouthC = exp(-0.5 * (lx1 * lx1 + ly1 * ly1)) * frA * 0.14;
+                         float mx1 = axA / 0.016; float my1 = (vHeadPos.y + 0.055) / 0.0055;
+                         float aoMento = exp(-0.5 * (mx1 * mx1 + my1 * my1)) * frA * 0.09;
+                         float aoSubChin = smoothstep(-0.074, -0.098, vHeadPos.y) * smoothstep(-0.128, -0.098, vHeadPos.y) * smoothstep(0.010, 0.055, vHeadPos.z) * 0.16;
                          float jx1 = axA / 0.014; float jy1 = (vHeadPos.y + 0.150) / 0.0095;
-                         float aoJugular = exp(-0.5 * (jx1 * jx1 + jy1 * jy1)) * smoothstep(-0.005, 0.025, vHeadPos.z) * 0.12;
+                         float aoJugular = exp(-0.5 * (jx1 * jx1 + jy1 * jy1)) * smoothstep(-0.005, 0.025, vHeadPos.z) * 0.15;
                          float sx1 = (axA - 0.056) / 0.024; float sy1 = (vHeadPos.y + 0.141) / 0.0085;
-                         float aoSupraclav = exp(-0.5 * (sx1 * sx1 + sy1 * sy1)) * smoothstep(-0.020, 0.018, vHeadPos.z) * 0.09;
-                         float aoHairline = smoothstep(0.082, 0.114, vHeadPos.y) * 0.08;
-                         float cavAO = clamp(1.0 - (aoNostril + aoOrbit + aoMouthC + aoSubChin + aoJugular + aoSupraclav + aoHairline), 0.55, 1.0);
-                         vec3 aoRGB = vec3(pow(cavAO, 0.78), pow(cavAO, 1.14), pow(cavAO, 1.40));
+                         float aoSupraclav = exp(-0.5 * (sx1 * sx1 + sy1 * sy1)) * smoothstep(-0.020, 0.018, vHeadPos.z) * 0.12;
+                         float aoHairline = smoothstep(0.078, 0.114, vHeadPos.y) * 0.14;
+                         float cavAO = clamp(1.0 - (aoNostril + aoOrbit + aoPhiltrum + aoMouthC + aoMento + aoSubChin + aoJugular + aoSupraclav + aoHairline), 0.45, 1.0);
+                         vec3 aoRGB = vec3(pow(cavAO, 0.72), pow(cavAO, 1.15), pow(cavAO, 1.44));
                          diffuseColor.rgb *= aoRGB;
                        }
 
@@ -2888,16 +2940,17 @@ export class AvatarController {
                        if (gLipMask > 0.01) {
                          float stomSh = exp(-0.5 * pow((vHeadPos.y + 0.0365) / 0.0019, 2.0));
                          gStomionMask = stomSh * gLipMask;
-                         float upperLipShade = smoothstep(-0.0365, -0.0315, vHeadPos.y) * 0.08;
-                         float lipGrainCol = gPoreFine.x * 0.035;
-                         // Preserve skin_albedo's natural bare lip tone (avoid double-red darkening!); add subtle anatomical crease shading
-                         vec3 bareRichLip = diffuseColor.rgb * (1.0 + lipGrainCol - 0.16 * stomSh - upperLipShade);
-                         diffuseColor.rgb = mix(diffuseColor.rgb, bareRichLip, clamp(gLipMask * 0.85, 0.0, 0.85));
+                         float upperLipShade = smoothstep(-0.0365, -0.0315, vHeadPos.y) * 0.11;
+                         float lipGrainCol = gPoreFine.x * 0.045;
+                         // Living vascular vermilion depth + natural stomion parting line & vertical lip crease variation!
+                         vec3 bareWarm = mix(vec3(1.03, 0.94, 0.93), vec3(1.01, 0.97, 0.96), mascSkin);
+                         vec3 bareRichLip = diffuseColor.rgb * bareWarm * (1.0 + lipGrainCol - 0.22 * stomSh - upperLipShade);
+                         diffuseColor.rgb = mix(diffuseColor.rgb, bareRichLip, clamp(gLipMask * 0.88, 0.0, 0.88));
                          if (uLipAmount > 0.005) {
                            // Feathered translucent lip stain / sheer lipstick that keeps natural lip depth & luminance variation
                            float lipW = clamp(gLipMask * uLipAmount * 0.72, 0.0, 0.80);
                            float lipLum = clamp(dot(diffuseColor.rgb, vec3(0.35, 0.45, 0.20)), 0.12, 1.0);
-                           vec3 stainedLip = mix(uLipColor, uLipColor * (0.68 + 0.65 * lipLum), 0.55) * (1.0 + lipGrainCol * 0.5 - 0.14 * stomSh - upperLipShade * 0.6);
+                           vec3 stainedLip = mix(uLipColor, uLipColor * (0.68 + 0.65 * lipLum), 0.55) * (1.0 + lipGrainCol * 0.5 - 0.18 * stomSh - upperLipShade * 0.6);
                            diffuseColor.rgb = mix(diffuseColor.rgb, stainedLip, lipW);
                          }
                        }
@@ -2944,17 +2997,17 @@ export class AvatarController {
                     `#include <roughnessmap_fragment>
                      // Physically Calibrated Human Epidermis Roughness (driven by 2K roughnessMap + T-zone & micro-pores!)
                      {
-                       float baseSkinR = clamp(roughnessFactor * 0.62 + 0.14, 0.44, 0.62);
-                       roughnessFactor = mix(baseSkinR, 0.38, gTZone * 0.62);
+                       float baseSkinR = clamp(roughnessFactor * 0.56 + 0.14, 0.39, 0.56);
+                       roughnessFactor = mix(baseSkinR, 0.30, gTZone * 0.68);
                        float detR = clamp(uSkinDetail, 0.0, 1.8);
-                       roughnessFactor = clamp(roughnessFactor + (gSkinOilMottle * 0.09 + gSkinPoreDepth * 0.11) * detR, 0.34, 0.70);
+                       roughnessFactor = clamp(roughnessFactor + (gSkinOilMottle * 0.10 + gSkinPoreDepth * 0.13) * detR, 0.28, 0.66);
                      }
                      #ifdef USE_MAP
                        if (gLipMask > 0.03) {
-                         float lipGrainR = gPoreFine.y * 0.035;
-                         float bareLipR = mix(0.44, 0.54, clamp(uMasculine, 0.0, 1.0));
-                         float baseLipRough = mix(bareLipR, 0.31, clamp(uLipAmount, 0.0, 1.0)) + lipGrainR + gStomionMask * 0.22;
-                         roughnessFactor = mix(roughnessFactor, clamp(baseLipRough, 0.28, 0.68), clamp(gLipMask * 0.90, 0.0, 0.90));
+                         float lipGrainR = gPoreFine.y * 0.045;
+                         float bareLipR = mix(0.33, 0.45, clamp(uMasculine, 0.0, 1.0));
+                         float baseLipRough = mix(bareLipR, 0.24, clamp(uLipAmount, 0.0, 1.0)) + lipGrainR + gStomionMask * 0.26;
+                         roughnessFactor = mix(roughnessFactor, clamp(baseLipRough, 0.22, 0.64), clamp(gLipMask * 0.92, 0.0, 0.92));
                        }
                        if (uShadowAmount > 0.01 && gMkMask.b > 0.05) {
                          roughnessFactor = mix(roughnessFactor, 0.40, clamp(gMkMask.b * uShadowAmount * 0.55, 0.0, 0.55));
@@ -2992,71 +3045,90 @@ export class AvatarController {
                          vec3 N_sss = normalize(mix(normal, skinGeoN, 0.78));
                          vec3 V = geometryViewDir;
                          float shVis = clamp(gKeyShadow, 0.0, 1.0);
-                         // Allow ~16% dermal bleed across shadow penumbra edge while keeping cast shadows truly grounded!
-                         float sssShadow = mix(0.16, 1.0, shVis);
+                         // Allow ~28% warm dermal bleed into cast shadows + warm hemoglobin penumbra edge!
+                         float sssShadow = mix(0.28, 1.0, shVis);
+                         float shPenumbra = 4.0 * shVis * (1.0 - shVis);
 
                          // 2. Subtle Anatomical Thinness (nose wings & eyelids)
                          float axH = abs(vHeadPos.x);
                          float frontH = smoothstep(0.025, 0.068, vHeadPos.z);
                          float ex = (axH - 0.030) / 0.014; float ey = (vHeadPos.y - 0.023) / 0.009;
                          float thinLids = exp(-0.5 * (ex * ex + ey * ey)) * frontH;
-                         float thinness = clamp(0.18 + 0.38 * gThinNose + 0.20 * thinLids, 0.18, 0.65);
+                         float thinness = clamp(0.20 + 0.42 * gThinNose + 0.22 * thinLids, 0.20, 0.72);
 
                          // Calibrate oxygenated hemoglobin scatter hue cleanly across fair -> deep skin tones
                          float skinLum = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 0.04);
                          float sqrtLum = sqrt(skinLum);
-                         vec3 sssAlbedo = mix(diffuseColor.rgb, vec3(0.92, 0.26, 0.11) * sqrtLum, 0.45);
-                         vec3 sssDeep   = vec3(0.86, 0.21, 0.09) * (0.25 + 0.75 * sqrtLum);
+                         vec3 sssAlbedo = mix(diffuseColor.rgb, vec3(0.95, 0.25, 0.10) * sqrtLum, 0.52);
+                         vec3 sssDeep   = vec3(0.90, 0.20, 0.08) * (0.25 + 0.75 * sqrtLum);
 
-                         // 3. Sculpted Pre-Integrated Chromatic Terminator Wrap (preserves dark form shadows!)
+                         // 3. Sculpted Pre-Integrated Chromatic Terminator Wrap (rich warm red-orange dermal scatter!)
                          vec3 L_key = directionalLights[0].direction;
                          vec3 C_key = directionalLights[0].color;
                          vec3 Ci = C_key * RECIPROCAL_PI;
                          float ndl_g = dot(N_sss, L_key);
                          float ndl_n = max(dot(normal, L_key), 0.0);
                          vec3 wrapRGB = vec3(
-                           clamp((ndl_g + 0.36) / 1.36, 0.0, 1.0),
-                           clamp((ndl_g + 0.15) / 1.15, 0.0, 1.0),
+                           clamp((ndl_g + 0.42) / 1.42, 0.0, 1.0),
+                           clamp((ndl_g + 0.16) / 1.16, 0.0, 1.0),
                            clamp((ndl_g + 0.05) / 1.05, 0.0, 1.0)
                          );
                          vec3 scatterDiff = max(wrapRGB - vec3(ndl_n), vec3(0.0));
-                         float tb = (ndl_g - 0.02) / 0.25;
+                         float tb = (ndl_g - 0.01) / 0.27;
                          float termBand = exp(-0.5 * tb * tb);
-                         vec3 sssAccum = Ci * sssShadow * (
-                           sssAlbedo * scatterDiff * (0.48 + 0.22 * thinness)
-                           + sssDeep * (termBand * 0.11 * (0.55 + 0.45 * thinness))
+                         vec3 sssAccum = Ci * (
+                           sssShadow * (
+                             sssAlbedo * scatterDiff * (0.58 + 0.26 * thinness)
+                             + sssDeep * (termBand * 0.17 * (0.55 + 0.45 * thinness))
+                           )
+                           + sssDeep * (shPenumbra * max(ndl_g, 0.0) * 0.22)
                          );
 
-                         reflectedLight.directDiffuse = reflectedLight.directDiffuse * mix(1.0, 0.90, clamp(skinWeight * 0.65, 0.0, 0.68))
+                         // Subtle backlit nose-wing translucency from studio rim lights!
+                         #if NUM_DIR_LIGHTS > 3
+                         {
+                           float backNose = clamp(dot(V, -normalize(directionalLights[3].direction + N_sss * 0.35)), 0.0, 1.0);
+                           sssAccum += directionalLights[3].color * RECIPROCAL_PI * sssDeep * (pow(backNose, 2.5) * gThinNose * 0.32);
+                         }
+                         #endif
+
+                         reflectedLight.directDiffuse = reflectedLight.directDiffuse * mix(1.0, 0.88, clamp(skinWeight * 0.68, 0.0, 0.70))
                            + sssAccum * skinWeight;
 
                          // 4. Shadowed Vellus Peach-Fuzz + Photographic Dual-Lobe Lipid Specular + Rim Kiss!
                          float ndv = clamp(dot(normal, V), 0.0, 0.9999);
-                         float fres3 = pow(1.0 - ndv, 3.2);
-                         float peachFuzz = fres3 * (0.20 + 0.80 * clamp((ndl_g + 0.35) / 1.35, 0.0, 1.0)) * mix(0.20, 1.0, shVis);
-                         reflectedLight.directDiffuse += Ci * diffuseColor.rgb * vec3(1.04, 0.96, 0.92) * (peachFuzz * 0.10 * (1.0 - metalnessFactor));
+                         float fres3 = pow(1.0 - ndv, 3.0);
+                         float peachFuzz = fres3 * (0.22 + 0.78 * clamp((ndl_g + 0.35) / 1.35, 0.0, 1.0)) * mix(0.22, 1.0, shVis);
+                         reflectedLight.directDiffuse += Ci * diffuseColor.rgb * vec3(1.05, 0.96, 0.91) * (peachFuzz * 0.15 * (1.0 - metalnessFactor));
 
                          #if NUM_DIR_LIGHTS > 3
                          {
-                           float rimVellus = fres3 * smoothstep(0.05, 0.80, dot(N_sss, directionalLights[3].direction));
-                           reflectedLight.directDiffuse += directionalLights[3].color * RECIPROCAL_PI * diffuseColor.rgb * vec3(1.04, 0.97, 0.94) * (rimVellus * 0.06 * (1.0 - metalnessFactor));
+                           float rimVellus = fres3 * smoothstep(0.02, 0.78, dot(N_sss, directionalLights[3].direction));
+                           reflectedLight.directDiffuse += directionalLights[3].color * RECIPROCAL_PI * diffuseColor.rgb * vec3(1.05, 0.97, 0.93) * (rimVellus * 0.11 * (1.0 - metalnessFactor));
+                         }
+                         #endif
+                         #if NUM_DIR_LIGHTS > 4
+                         {
+                           float rimVellusL = fres3 * smoothstep(0.02, 0.78, dot(N_sss, directionalLights[4].direction));
+                           reflectedLight.directDiffuse += directionalLights[4].color * RECIPROCAL_PI * diffuseColor.rgb * vec3(1.06, 0.95, 0.89) * (rimVellusL * 0.09 * (1.0 - metalnessFactor));
                          }
                          #endif
 
-                         // Dual-lobe human epidermis specular: preserve shadowed GGX primary + add delicate lipid sheen on T-zone/cheekbones/lips!
+                         // Dual-lobe human epidermis specular: broad soft satin sheen + crisp pore-broken sebum/lip catchlights!
                          float detSpec = clamp(uSkinDetail, 0.0, 1.6);
-                         float poreSpecBreak = clamp(1.0 - gSkinPoreDepth * 0.42 * detSpec, 0.50, 1.0);
+                         float poreSpecBreak = clamp(1.0 - gSkinPoreDepth * 0.48 * detSpec, 0.44, 1.0);
                          vec3 H_lip = normalize(L_key + V);
                          float ndl_k = max(dot(normal, L_key), 0.0);
                          float ndh_k = max(dot(normal, H_lip), 0.0);
-                         float oilMod = 0.55 + 0.45 * clamp(0.5 - gSkinOilMottle, 0.0, 1.0);
-                         float fresSpec = 0.25 + 0.75 * pow(1.0 - max(dot(H_lip, V), 0.0), 4.0);
-                         float stomSpecAtten = 1.0 - clamp(gStomionMask * 0.90, 0.0, 0.90);
-                         float tightLipid = pow(ndh_k, 68.0) * (0.022 + 0.036 * gTZone + 0.052 * gThinNose + 0.042 * gLipMask * (0.30 + 0.70 * uLipAmount));
-                         reflectedLight.directSpecular = reflectedLight.directSpecular * (poreSpecBreak * 0.82 * stomSpecAtten)
-                           + Ci * (tightLipid * fresSpec * ndl_k * shVis * poreSpecBreak * oilMod * stomSpecAtten * (1.0 - metalnessFactor));
-                         reflectedLight.indirectSpecular *= poreSpecBreak * 0.78 * mix(0.45, 1.0, stomSpecAtten);
-                         reflectedLight.directDiffuse *= (1.0 - gSkinPoreDepth * 0.032 * detSpec);
+                         float oilMod = 0.50 + 0.50 * clamp(0.5 - gSkinOilMottle, 0.0, 1.0);
+                         float fresSpec = 0.42 + 0.58 * pow(1.0 - max(dot(H_lip, V), 0.0), 4.0);
+                         float stomSpecAtten = 1.0 - clamp(gStomionMask * 0.92, 0.0, 0.92);
+                         float broadSheen = pow(ndh_k, 20.0) * (0.016 + 0.018 * gTZone);
+                         float tightLipid = pow(ndh_k, 82.0) * (0.036 + 0.058 * gTZone + 0.095 * gThinNose + 0.088 * gLipMask * (0.45 + 0.55 * uLipAmount));
+                         reflectedLight.directSpecular = reflectedLight.directSpecular * (poreSpecBreak * 0.92 * stomSpecAtten)
+                           + C_key * ((broadSheen + tightLipid) * fresSpec * ndl_k * shVis * poreSpecBreak * oilMod * stomSpecAtten * (1.0 - metalnessFactor));
+                         reflectedLight.indirectSpecular *= poreSpecBreak * 0.86 * mix(0.45, 1.0, stomSpecAtten);
+                         reflectedLight.directDiffuse *= (1.0 - gSkinPoreDepth * 0.048 * detSpec);
                        }
                      }
                      #endif`
@@ -3089,7 +3161,7 @@ export class AvatarController {
               m.userData._earSSSPatched = true;
               const earU = { uSSS: { value: this.sssStrength } };
               this.earSSSUniforms.push(earU);
-              m.customProgramCacheKey = () => "avatar_ear_sss_v4";
+              m.customProgramCacheKey = () => "avatar_ear_sss_v5";
               m.onBeforeCompile = (shader) => {
                 shader.uniforms.uSSS = earU.uSSS;
                 shader.fragmentShader = shader.fragmentShader
@@ -3112,22 +3184,22 @@ export class AvatarController {
                        if (sw > 0.01) {
                          vec3 N_ear = normalize(mix(normal, earGeoN, 0.72));
                          float earLum = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 0.04);
-                         vec3 earGlow = vec3(1.0, 0.24, 0.10) * (0.35 + 0.65 * sqrt(earLum));
+                         vec3 earGlow = vec3(1.0, 0.22, 0.09) * (0.35 + 0.65 * sqrt(earLum));
                          vec3 earAccum = vec3(0.0);
                          {
                            vec3 Li = directionalLights[0].direction;
                            vec3 Ci = directionalLights[0].color * RECIPROCAL_PI;
                            float ndl = dot(N_ear, Li);
-                           vec3 wrapRGB = vec3(clamp((ndl + 0.80) / 1.80, 0.0, 1.0), clamp((ndl + 0.32) / 1.32, 0.0, 1.0), clamp((ndl + 0.08) / 1.08, 0.0, 1.0));
+                           vec3 wrapRGB = vec3(clamp((ndl + 0.82) / 1.82, 0.0, 1.0), clamp((ndl + 0.34) / 1.34, 0.0, 1.0), clamp((ndl + 0.08) / 1.08, 0.0, 1.0));
                            float bE = clamp(dot(geometryViewDir, -normalize(Li + N_ear * 0.36)), 0.0001, 1.0);
-                           earAccum += Ci * (diffuseColor.rgb * max(wrapRGB - vec3(max(dot(normal, Li), 0.0)), vec3(0.0)) * 0.85 + earGlow * pow(bE, 2.2) * 0.95);
+                           earAccum += Ci * (diffuseColor.rgb * max(wrapRGB - vec3(max(dot(normal, Li), 0.0)), vec3(0.0)) * 0.92 + earGlow * pow(bE, 2.0) * 1.15);
                          }
                          #if NUM_DIR_LIGHTS > 3
                          {
                            vec3 Li = directionalLights[3].direction;
                            vec3 Ci = directionalLights[3].color * RECIPROCAL_PI;
                            float bE = clamp(dot(geometryViewDir, -normalize(Li + N_ear * 0.36)), 0.0001, 1.0);
-                           earAccum += Ci * earGlow * (pow(bE, 2.2) * 1.25);
+                           earAccum += Ci * earGlow * (pow(bE, 2.0) * 1.45);
                          }
                          #endif
                          #if NUM_DIR_LIGHTS > 4
@@ -3135,7 +3207,7 @@ export class AvatarController {
                            vec3 Li = directionalLights[4].direction;
                            vec3 Ci = directionalLights[4].color * RECIPROCAL_PI;
                            float bE = clamp(dot(geometryViewDir, -normalize(Li + N_ear * 0.36)), 0.0001, 1.0);
-                           earAccum += Ci * earGlow * (pow(bE, 2.2) * 1.15);
+                           earAccum += Ci * earGlow * (pow(bE, 2.0) * 1.35);
                          }
                          #endif
                          reflectedLight.directDiffuse = reflectedLight.directDiffuse * mix(1.0, 0.85, clamp(sw * 0.75, 0.0, 0.85))
