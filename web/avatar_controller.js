@@ -553,7 +553,7 @@ export class AvatarController {
     this.cyberTex       = loadDataTex("/assets/skin_cyberware_masks.webp?v=2");
     this.cyberNrmTex    = loadDataTex("/assets/skin_cyberware_normal.webp?v=2");
     // Painted hair roots on the scalp skin, one mask per hairstyle (R long, G medium, B short, A slick)
-    this.hairRootTex    = loadDataTex("/assets/skin_hairline_masks.webp?v=2");
+    this.hairRootTex    = loadDataTex("/assets/skin_hairline_masks.webp?v=3");
     this.hairRootUniforms = {
       uHairRootMap:   { value: this.hairRootTex },
       uHairRootSel:   { value: new THREE.Vector4(0, 0, 0, 0) },

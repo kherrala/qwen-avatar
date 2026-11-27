@@ -1,4 +1,4 @@
-import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo34";
+import { AvatarController, APPEARANCE_MORPHS } from "./avatar_controller.js?v=photo35";
 import { SpeechEngine } from "./speech_engine.js?v=cues4";
 import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
@@ -237,7 +237,7 @@ async function loadPreset(preset, { restoreSaved = true } = {}) {
   btnPresetFem.classList.toggle("active", preset === "feminine");
   btnPresetMasc.classList.toggle("active", preset === "masculine");
 
-  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=18" : "/assets/avatar_default.glb?v=18";
+  const url = preset === "masculine" ? "/assets/avatar_masculine.glb?v=19" : "/assets/avatar_default.glb?v=19";
   // Set clean default hair, color, beard & makeup for the chosen preset (all live-switchable afterwards!)
   const defHair   = preset === "masculine" ? "short" : "long";
   const defColor  = preset === "masculine" ? "dark_brown" : "chestnut";

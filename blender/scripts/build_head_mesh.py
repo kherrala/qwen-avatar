@@ -1948,6 +1948,31 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True, extr
             p_surf, out_n = head_surface_pt(th_s, z_est, loft)
             return p_surf, out_n
 
+        # skull_dome_pt places a lock by an estimated height, and the estimate is too low near the top:
+        # nothing it places lands within about 25 mm of the apex. This one solves for the surface point
+        # that really lies over (x_s, y_s), for the locks that close the crown.
+        def crown_exact_pt(x_s, y_s, loft):
+            axis_y = 0.008
+            r_want = math.hypot(x_s, y_s - axis_y)
+            az_want = math.atan2(x_s, -(y_s - axis_y))
+            z_max = ana.HEAD_TOP_Z - 0.0005
+            th, z = az_want, min(ana.HEAD_TOP_Z - r_want * r_want / 0.25, z_max)
+            for _ in range(5):
+                here, _n = head_surface_pt(th, z, 0.0)
+                lower, _n = head_surface_pt(th, z - 0.002, 0.0)
+                r_here = math.hypot(here.x, here.y - axis_y)
+                r_lower = math.hypot(lower.x, lower.y - axis_y)
+                th += (az_want - math.atan2(here.x, -(here.y - axis_y)) + math.pi) % (2.0 * math.pi) - math.pi
+                z = min(z - (r_want - r_here) * 0.002 / max(r_lower - r_here, 1e-5), z_max)
+            here, out_n = head_surface_pt(th, z, 0.0)
+            r_here = math.hypot(here.x, here.y - axis_y)
+            if r_want < r_here:
+                # Inside the highest ring the surface can be asked for: straight in toward the apex
+                k = r_want / max(r_here, 1e-6)
+                here = Vector((0.0, axis_y, ana.HEAD_TOP_Z)).lerp(here, k)
+                out_n = Vector((0.0, 0.0, 1.0)).lerp(out_n, k).normalized()
+            return here + out_n * loft, out_n
+
         # ZONE A: Clean Dense Tapered Sides, Full Neat Sideburns & Smooth Occipital Nape (Both Short & Slick!)
         # Starts cleanly behind masculine temple corners (ath >= 0.88) & flows right down in front of ears!
         n_side_layers = 9
@@ -2095,6 +2120,58 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True, extr
                     front_variant = CARD_HAIRLINE if ir >= n_rows - 3 else (CARD_LAYERED if ir >= n_rows - 5 else CARD_BODY)
                     add_ribbon(spine, normals, w_top, arch_scale=0.0013, roll_rad=float(rng.uniform(-0.07, 0.07)),
                                variant=front_variant, tip=0.48 if front_variant == CARD_BODY else 0.25)
+
+            # Back of the crown: the top rows above are combed forward and the side layers start at the
+            # parietal ridge, which leaves the dome between them bare. Four rows grow down the back from
+            # under the top rows to over the side layers, turning a little around the whorl. Each row
+            # reaches well over the next and its ends lie down ragged, so no row shows as a ledge.
+            # (z of the roots, z of the ends, number of locks, nearest azimuth to the front)
+            for z_r, z_e, n_back, ath_min in ((0.1165, 0.089, 16, 1.90), (0.1120, 0.081, 22, 1.60),
+                                              (0.1040, 0.074, 28, 1.40), (0.0950, 0.067, 32, 1.30)):
+                for ic in range(n_back):
+                    side_s = +1.0 if (ic % 2 == 0) else -1.0
+                    col_f = ((ic // 2) + 0.5 + float(rng.uniform(-0.30, 0.30))) / (n_back // 2)
+                    ath = ath_min + (math.pi - ath_min) * float(np.clip(col_f, 0.0, 1.0))
+                    z_root = z_r + float(rng.uniform(-0.003, 0.003))
+                    z_end = z_e + float(rng.uniform(-0.007, 0.007))
+                    loft_base = float(rng.uniform(0.0072, 0.0092))
+                    n_s = 8
+                    spine, normals = [], []
+                    for si in range(n_s):
+                        fs = si / (n_s - 1)
+                        z_cur = z_root + (z_end - z_root) * (fs ** 1.3)
+                        loft_cur = (-0.0010 * (1.0 - ana.smoothstep(0.0, 0.20, fs))
+                                    + loft_base * (0.22 + 0.78 * math.sin(math.pi * fs ** 0.8)) * ana.smoothstep(0.04, 0.28, fs))
+                        p, out_n = head_surface_pt(side_s * ath + 0.10 * fs, z_cur, loft_cur)
+                        spine.append(p)
+                        normals.append(out_n)
+                    add_ribbon(spine, normals, float(rng.uniform(0.020, 0.025)), arch_scale=0.0012,
+                               roll_rad=float(rng.uniform(-0.06, 0.06)), variant=CARD_LAYERED if ic % 3 else CARD_BODY, tip=0.3)
+
+        # Crown: the rows above part around the apex (see crown_exact_pt) and leave the cap bare there.
+        # Two layers of locks run straight over it in the direction of the cut, as high off the scalp as
+        # the rows beside them: front to back when slicked, back to front with the side sweep when cropped.
+        for lay in range(2):
+            n_crown = 11
+            for ic in range(n_crown):
+                x0 = (-1.0 + 2.0 * ((ic + 0.5 * lay + 0.25 + float(rng.uniform(-0.2, 0.2))) / n_crown)) * 0.035
+                if style == "slick":
+                    y_from, y_to, x_sweep, body, arc = -0.034, 0.052, -0.10 * x0, 0.0040, 0.0090
+                else:
+                    y_from, y_to, x_sweep, body, arc = 0.048, -0.032, 0.012, 0.0065, 0.0060
+                y_from += float(rng.uniform(-0.004, 0.004))
+                y_to += float(rng.uniform(-0.004, 0.004))
+                n_s = 10
+                spine, normals = [], []
+                for si in range(n_s):
+                    fs = si / (n_s - 1)
+                    loft_cur = (-0.0012 * (1.0 - ana.smoothstep(0.0, 0.15, fs))
+                                + (body + 0.0016 * lay + arc * math.sin(math.pi * fs)) * ana.smoothstep(0.04, 0.22, fs))
+                    p, out_n = crown_exact_pt(x0 + x_sweep * fs, y_from + (y_to - y_from) * fs, loft_cur)
+                    spine.append(p)
+                    normals.append(out_n)
+                add_ribbon(spine, normals, float(rng.uniform(0.017, 0.021)), arch_scale=0.0012,
+                           roll_rad=float(rng.uniform(-0.05, 0.05)), variant=CARD_BODY)
 
         # ZONE C: Soft Scalp-Tucked Forehead Hairline Transition Strands (seamless flush growth out of forehead!)
         n_edge = 38
@@ -2270,7 +2347,8 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True, extr
                 add_ribbon(spine, normals, w_t * float(rng.uniform(0.86, 1.18)), arch_scale=0.0018, roll_rad=roll_in, shed=False)
 
     # Crown-cap bridging strands right across the top apex (eliminates ANY circular bald swirl hole!)
-    for ci in range(24):
+    # Long cuts only: the short and slicked tops are combed in rows and close their own crown.
+    for ci in range(24 if style in ("long", "medium") else 0):
         ang_c = 2.0 * math.pi * ci / 24.0
         spine, normals = [], []
         c_segs = 7
@@ -2322,25 +2400,29 @@ def _build_hair_cap_and_strands(col_hair, name, style="long", visible=True, extr
 
     # --- Extras on top of the base cut ---
     if extra == "bangs":
-        # Fringe: three staggered rows rooted just behind the front hairline, combed forward and down
-        # over the forehead to the brows, a little longer toward the temples. Inner row first, each
-        # further row sits higher off the forehead and ends lower.
+        # Fringe: three staggered rows combed forward from the crown and down over the forehead to the
+        # brows, a little longer toward the temples. The roots lie under the top hair, fanning out of a
+        # narrow section behind the part, so no scalp shows between the fringe and the hair behind it.
+        # Inner row first; each further row sits higher off the head and ends lower.
         for row in range(3):
             n_fringe = 24 - 2 * row
             for i in range(n_fringe):
                 u = -1.0 + 2.0 * ((i + 0.5 + float(rng.uniform(-0.25, 0.25))) / n_fringe)
                 th_f = u * 0.80
-                z_root = 0.107 - 0.015 * (u * u) + 0.0035 * row + float(rng.uniform(-0.002, 0.002))
+                z_root = 0.1145 - 0.0045 * (u * u) + 0.0010 * row + float(rng.uniform(-0.0015, 0.0015))
                 z_tip = 0.047 - 0.011 * (u * u) - 0.0030 * row + float(rng.uniform(-0.003, 0.003))
                 spine, normals = [], []
-                n_s = 8
+                n_s = 11
                 for si in range(n_s):
                     fs = si / (n_s - 1)
-                    z_cur = z_root + (z_tip - z_root) * (fs ** 0.92)
-                    # Out of the scalp, a soft bulge over the brow of the skull, back toward the forehead at the tip
-                    loft = (-0.0010 * (1.0 - ana.smoothstep(0.0, 0.2, fs))
-                            + (0.0030 + 0.0016 * row + 0.0042 * math.sin(math.pi * min(fs * 0.9, 1.0))) * ana.smoothstep(0.04, 0.3, fs))
-                    p, out_n = head_surface_pt(th_f + 0.03 * u * fs, z_cur, loft)
+                    z_cur = z_root + (z_tip - z_root) * (fs ** 1.25)
+                    # Out of the scalp and clear of the cap, a soft bulge over the brow of the skull, back
+                    # toward the forehead at the tip
+                    over_brow = min(max((fs - 0.35) / 0.65, 0.0), 1.0)
+                    loft = (-0.0010 * (1.0 - ana.smoothstep(0.0, 0.15, fs))
+                            + (0.0042 + 0.0014 * row + 0.0042 * math.sin(math.pi * min(over_brow * 0.9, 1.0))) * ana.smoothstep(0.03, 0.2, fs))
+                    th_cur = th_f * (0.45 + 0.55 * ana.smoothstep(0.0, 0.45, fs)) + 0.03 * u * fs
+                    p, out_n = head_surface_pt(th_cur, z_cur, loft)
                     spine.append(p)
                     normals.append(out_n)
                 add_ribbon(spine, normals, float(rng.uniform(0.014, 0.019)), arch_scale=0.0012,
