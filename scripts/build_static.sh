@@ -12,9 +12,10 @@ cp "$ROOT_DIR"/web/*.html "$DIST_DIR/"
 cp "$ROOT_DIR"/web/*.css "$DIST_DIR/"
 cp "$ROOT_DIR"/web/*.js "$DIST_DIR/"
 
-# Copy runtime 3D GLB models, WebP skin/detail textures, and studio HDRI
+# Copy runtime 3D GLB models, WebP skin/detail textures, calibration JSON, and studio HDRI
 cp "$ROOT_DIR"/assets/*.glb "$DIST_DIR/assets/"
 cp "$ROOT_DIR"/assets/*.webp "$DIST_DIR/assets/"
+cp "$ROOT_DIR"/assets/*.json "$DIST_DIR/assets/"
 cp "$ROOT_DIR"/assets/env/*.hdr "$DIST_DIR/assets/env/"
 
 # Keep static CDN bundle lean & within Netlify file-size limits by loading Supertonic 3 neural
