@@ -133,11 +133,11 @@ class AvatarProxyHandler(BaseHTTPRequestHandler):
                         timeout=15,
                     )
                 if need_masc_shift and ffmpeg_bin and raw_wav != wav_path:
-                    # Deep smoky sleazy baritone vocal-tract shift + warm chesty bass EQ + slight unhurried drawl
+                    # Natural conversational male vocal-tract formant shift (clean Finnish mid-baritone, no muddy boom)
                     if lang.startswith("fi"):
-                        af = "asetrate=22050*0.67,aresample=22050,atempo=1.38,equalizer=f=105:t=q:w=1.1:g=5.0,equalizer=f=240:t=q:w=1.3:g=2.5,lowpass=f=4800"
+                        af = "asetrate=22050*0.77,aresample=22050,atempo=1.30,equalizer=f=130:t=q:w=1.2:g=2.5,equalizer=f=2400:t=q:w=1.3:g=1.5,lowpass=f=6800"
                     else:
-                        af = "asetrate=22050*0.88,aresample=22050,atempo=1.08,equalizer=f=105:t=q:w=1.1:g=4.0,lowpass=f=5200"
+                        af = "asetrate=22050*0.95,aresample=22050,atempo=1.05,equalizer=f=130:t=q:w=1.2:g=2.0,lowpass=f=7200"
                     subprocess.run(
                         [ffmpeg_bin, "-y", "-loglevel", "error", "-i", raw_wav, "-af", af, "-ar", "22050", "-ac", "1", wav_path],
                         check=True,

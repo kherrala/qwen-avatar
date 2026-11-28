@@ -24,13 +24,15 @@ export class SpeechEngine {
     // In-browser neural TTS (SupertonicTTS); preferred over /api/tts and Web Speech once its model is ready
     this.neuralTts = null;
     this.useNeuralTts = false;
-    this.neuralVoice = ""; // "" = auto-pick from avatar gender
+    this.neuralVoice = ""; // "" = auto-pick from avatar gender (or custom blend like "M3*0.60+M1*0.40")
+    this.voiceProfile = null; // Optional preset profile { detuneCents, prosodyScale, dsp, gender }
     // (waiting: boolean) fired while the next sentence's audio is still being synthesized and nothing is audible
     this.onAudioWait = () => {};
     this._audioWaits = 0;
     // (timeline, audioDelaySec) fired at playback start when the audio has an aligned viseme timeline
     this.onSpeakTimeline = null;
     this._visemeTimelines = new WeakMap(); // AudioBuffer -> [{ viseme, start, end, strength }]
+    this._auditionCache = new Map(); // cacheKey -> AudioBuffer (instant repeat preset switching!)
 
     this.isListening = false;
     this.wantListening = false;
@@ -186,7 +188,7 @@ export class SpeechEngine {
   _isKnownMaleVoice(voice) {
     if (!voice) return false;
     const n = `${voice.name || ""} ${voice.voiceURI || ""}`.toLowerCase();
-    return /\b(harri|onni|mikko|ilmari|matti|pekka|daniel|alex|tom|aaron|guy|davis|david|mark|george|ryan|christopher|eric|andrew|brian|male|mies|standard-b|wavenet-b|neural2-b)\b/.test(n);
+    return /\b(harri|onni|mikko|ilmari|matti|pekka|eddy|reed|grandpa|rocko|jacques|daniel|alex|tom|aaron|guy|davis|david|mark|george|ryan|christopher|eric|andrew|brian|male|mies|standard-b|wavenet-b|neural2-b)\b/.test(n);
   }
 
   _isKnownFemaleVoice(voice) {
@@ -333,14 +335,23 @@ export class SpeechEngine {
       detuneCents -= 35;
     }
 
-    // Subtle organic phrase-to-phrase variation (±5% pitch, ±4% speed) so no two remarks sound identical
-    const jitterP = 0.95 + Math.random() * 0.10;
-    const jitterR = 0.96 + Math.random() * 0.08;
+    // Subtle organic phrase-to-phrase variation (±5% pitch, ±4% speed), scaled by active voiceProfile.prosodyScale
+    // so calm analytical CEO/podcast voices stay steady & composed while expressive presets stay lively!
+    const pScale = this.voiceProfile?.prosodyScale ?? 1.0;
+    const scaledPitchMul = 1.0 + (pitchMul - 1.0) * pScale;
+    const scaledRateMul  = 1.0 + (rateMul - 1.0) * pScale;
+    const scaledDetune   = detuneCents * pScale;
+    const jitterP = 1.0 + (Math.random() - 0.5) * 0.10 * pScale;
+    const jitterR = 1.0 + (Math.random() - 0.5) * 0.08 * pScale;
     return {
-      pitchMul: pitchMul * jitterP,
-      rateMul: rateMul * jitterR,
-      detuneCents: detuneCents + (Math.random() - 0.5) * 35,
+      pitchMul: scaledPitchMul * jitterP,
+      rateMul: scaledRateMul * jitterR,
+      detuneCents: scaledDetune + (Math.random() - 0.5) * 35 * pScale,
     };
+  }
+
+  setVoiceProfile(profile) {
+    this.voiceProfile = profile || null;
   }
 
   _splitExpressiveClauses(text) {
@@ -354,17 +365,32 @@ export class SpeechEngine {
   }
 
   _prefetchNeuralAudio(sentence, lang, signal, meta = null) {
-    // In-browser neural synthesis also starts on enqueue, so upcoming sentences render while the current one plays
+    // In-browser neural synthesis starts on enqueue; audition samples are cached for instant preset switching!
     return (async () => {
-      const voice = this.neuralVoice || (this.gender === "masculine" ? "M1" : "F1");
+      const voice = this.neuralVoice || (this.gender === "masculine" ? "M4" : "F1");
+      const vp = this.voiceProfile;
+      const cacheKey = meta?.cacheAudition ? `${lang}|${voice}|${this.rate.toFixed(2)}|${sentence}` : null;
+      if (cacheKey && this._auditionCache.has(cacheKey)) {
+        return this._auditionCache.get(cacheKey);
+      }
       const prosody = this._computeProsody(sentence, meta);
-      const speed = Math.max(0.75, Math.min(1.38, this.rate * prosody.rateMul * (this.gender === "masculine" ? 0.94 : 1.0)));
+      // Do NOT drag preset tempo down with legacy 0.94x slowdown; compensate speed for detuneCents so pitch shift never slows speech!
+      const legacyMascMul = (!vp && this.gender === "masculine") ? 0.94 : 1.0;
+      const detuneSpeedComp = (vp && Number.isFinite(vp.detuneCents)) ? Math.pow(2, -vp.detuneCents / 1200) : 1.0;
+      const speed = Math.max(0.78, Math.min(1.45, this.rate * prosody.rateMul * legacyMascMul * detuneSpeedComp));
       try {
         const { samples, sampleRate, visemes } = await this.neuralTts.synthesize(sentence, { lang, voice, speed });
         if (signal.aborted) return null;
         const audioBuf = this._ensureAudioCtx().createBuffer(1, samples.length, sampleRate);
         audioBuf.copyToChannel(samples, 0);
         if (visemes && visemes.length) this._visemeTimelines.set(audioBuf, visemes);
+        if (cacheKey) {
+          if (this._auditionCache.size >= 24) {
+            const oldest = this._auditionCache.keys().next().value;
+            this._auditionCache.delete(oldest);
+          }
+          this._auditionCache.set(cacheKey, audioBuf);
+        }
         return audioBuf;
       } catch (err) {
         if (signal.aborted) return null;
@@ -461,21 +487,79 @@ export class SpeechEngine {
 
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
-      // Apply expressive emotional detune + smoky low-baritone warmth on masculine neural audio
+      // Apply expressive emotional detune + active voice profile vocal-tract register shift
       const prosody = this._computeProsody(sentence, item.meta || null);
+      const vp = this.voiceProfile;
       let detune = Math.max(-160, Math.min(140, prosody.detuneCents));
-      if (item.isNeural && this.gender === "masculine") {
-        detune -= 115; // deeper smoky baritone timbre for masculine neural voice
+      if (vp && Number.isFinite(vp.detuneCents)) {
+        // Local /api/tts already shifts masculine voice formant; only apply full detune to neural audio
+        detune += item.isNeural ? vp.detuneCents : Math.round(vp.detuneCents * 0.35);
+      } else if (item.isNeural && this.gender === "masculine") {
+        detune -= 65;
       }
-      if (src.detune && Math.abs(detune) > 4) {
-        src.detune.value = detune;
+      detune = Math.max(-220, Math.min(200, detune));
+      if (src.detune) {
+        if (vp?.intonationContour === "finnish_declination" && audioBuf.duration > 0.8) {
+          // Authentic Finnish podcast cadence: crisp slightly higher clause onset -> steady middle -> relaxed downward sentence-final fall
+          const now = ctx.currentTime;
+          const dur = audioBuf.duration / Math.pow(2, detune / 1200);
+          const isQ = /[?]\s*$/.test((sentence || "").trim());
+          const startCents = Math.max(-220, Math.min(200, detune + (isQ ? 26 : 20)));
+          const midCents   = detune;
+          const endCents   = Math.max(-220, Math.min(200, detune - (isQ ? 10 : 30)));
+          src.detune.setValueAtTime(startCents, now);
+          src.detune.linearRampToValueAtTime(midCents, now + dur * 0.58);
+          src.detune.linearRampToValueAtTime(endCents, now + dur * 0.96);
+        } else if (Math.abs(detune) > 4) {
+          src.detune.value = detune;
+        }
       }
 
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.78;
-      if (item.isNeural && this.gender === "masculine") {
-        // Warm close-mic chest bass shelf for sleazy masculine neural voice
+
+      // Studio Broadcast WebAudio DSP chain (close-mic proximity bass + vocal presence + air + broadcast compressor)
+      let tail = src;
+      const dsp = vp?.dsp || null;
+      if (dsp) {
+        if (dsp.lowShelfDb) {
+          const low = ctx.createBiquadFilter();
+          low.type = "lowshelf";
+          low.frequency.value = dsp.lowShelfHz || 145;
+          low.gain.value = dsp.lowShelfDb;
+          tail.connect(low);
+          tail = low;
+        }
+        if (dsp.presenceDb) {
+          const pres = ctx.createBiquadFilter();
+          pres.type = "peaking";
+          pres.frequency.value = dsp.presenceHz || 2600;
+          pres.Q.value = dsp.presenceQ || 1.25;
+          pres.gain.value = dsp.presenceDb;
+          tail.connect(pres);
+          tail = pres;
+        }
+        if (dsp.airDb) {
+          const air = ctx.createBiquadFilter();
+          air.type = "highshelf";
+          air.frequency.value = dsp.airHz || 7200;
+          air.gain.value = dsp.airDb;
+          tail.connect(air);
+          tail = air;
+        }
+        if (dsp.compress) {
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = dsp.compress.threshold ?? -20;
+          comp.knee.value = dsp.compress.knee ?? 12;
+          comp.ratio.value = dsp.compress.ratio ?? 3.2;
+          comp.attack.value = dsp.compress.attack ?? 0.008;
+          comp.release.value = dsp.compress.release ?? 0.16;
+          tail.connect(comp);
+          tail = comp;
+        }
+        tail.connect(analyser);
+      } else if (item.isNeural && this.gender === "masculine") {
         const bass = ctx.createBiquadFilter();
         bass.type = "lowshelf";
         bass.frequency.value = 150;
@@ -563,15 +647,15 @@ export class SpeechEngine {
     let effPitch = this.pitch * prosody.pitchMul;
     let effRate  = this.rate * prosody.rateMul;
     if (this.gender === "masculine") {
-      effRate = Math.max(0.72, Math.min(1.38, effRate * 0.90));
+      effRate = Math.max(0.75, Math.min(1.42, this.voiceProfile ? effRate : effRate * 0.94));
       if (chosen && !this._isKnownMaleVoice(chosen)) {
         const isFiFallback = (this.lang || "").toLowerCase().startsWith("fi") || this._isKnownFemaleVoice(chosen);
         if (isFiFallback) {
-          // Keep baritone register while preserving noticeable expressive pitch swing (0.28..0.64)
-          effPitch = Math.max(0.28, Math.min(0.64, this.pitch * 0.48 * prosody.pitchMul));
+          // Shift female OS fallback cleanly into natural baritone without dragging into a robotic growl
+          effPitch = Math.max(0.50, Math.min(0.78, this.pitch * 0.62 * prosody.pitchMul));
         }
       } else {
-        effPitch = Math.max(0.48, Math.min(1.02, this.pitch * 0.80 * prosody.pitchMul));
+        effPitch = Math.max(0.68, Math.min(1.12, (this.voiceProfile ? this.pitch : this.pitch * 0.90) * prosody.pitchMul));
       }
     } else {
       effPitch = Math.max(0.72, Math.min(1.52, effPitch));

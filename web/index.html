@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" />
-  <link rel="stylesheet" href="./styles.css?v=mumble4" />
+  <link rel="stylesheet" href="./styles.css?v=mumble6" />
   <script type="importmap">
     {
       "imports": {
@@ -38,6 +38,17 @@
           </div>
           <div class="finance-hud-ticker" id="finance-hud-ticker">INDERES  €21.40  +2.4%</div>
         </div>
+      </div>
+      <!-- Clean Floating Active Status Pill (replaces heavy background haze) -->
+      <div id="activity-badge" class="activity-badge glass" aria-live="polite" aria-atomic="true">
+        <span class="activity-dot"></span>
+        <span class="activity-eq" id="activity-eq" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i>
+        </span>
+        <span class="activity-dots" aria-hidden="true">
+          <i></i><i></i><i></i>
+        </span>
+        <span class="activity-label" id="activity-label">Speaking</span>
       </div>
       <div id="look-toast" class="glass" aria-live="polite"></div>
       <!-- Local In-Browser Vision Face Mirror PiP HUD -->
@@ -107,6 +118,20 @@
           <button id="btn-randomize-top" class="rand-btn flex-1" title="Randomize Avatar Look (Press R)">
             <span class="dice-icon">🎲</span><span class="rand-label">Randomize</span>
           </button>
+        </div>
+        <!-- Every character archetype in one place: look, and for some a personality of its own -->
+        <div class="character-picker" role="group" aria-label="Characters">
+          <div class="character-picker-label">Characters</div>
+          <div class="chip-grid character-chips" id="archetype-chips">
+            <button class="chip" data-archetype="natural" title="Plain, natural look">🙂 Natural</button>
+            <button class="chip" data-archetype="politician" title="Kalevi Kähmijä, a made-up corrupt MP (fictional satire), with his own chat and monologue">🏛️ Politician</button>
+            <button class="chip" data-archetype="inderes_ceo" title="Inderes CEO look with the podcast persona">🟠 Inderes CEO</button>
+            <button class="chip" data-archetype="inderes_analyst" title="Inderes analyst look">📊 Analyst</button>
+            <button class="chip" data-archetype="netrunner" title="Cyberpunk netrunner look">⚡ Netrunner</button>
+            <button class="chip" data-archetype="corpo_glam" title="Corporate glam look">💎 Corpo Glam</button>
+            <button class="chip" data-archetype="nomad" title="Nomad look">🔥 Nomad</button>
+            <button class="chip" data-archetype="cyber_elf" title="Cyber-elf look">🌙 Cyber-Elf</button>
+          </div>
         </div>
       </div>
 
@@ -196,19 +221,6 @@
               <input id="chk-heritage-geo-only" type="checkbox" />
               <span>Geometry only (keep current skin, hair &amp; eyes)</span>
             </label>
-          </section>
-
-          <section class="card-section">
-            <h4>Quick Archetypes</h4>
-            <div class="chip-grid" id="archetype-chips">
-              <button class="chip" data-archetype="natural">Natural</button>
-              <button class="chip" data-archetype="inderes_ceo">🟠 Inderes CEO</button>
-              <button class="chip" data-archetype="inderes_analyst">📊 Inderes Analyst</button>
-              <button class="chip" data-archetype="netrunner">⚡ Netrunner</button>
-              <button class="chip" data-archetype="corpo_glam">💎 Corpo Glam</button>
-              <button class="chip" data-archetype="nomad">🔥 Nomad</button>
-              <button class="chip" data-archetype="cyber_elf">🌙 Cyber-Elf</button>
-            </div>
           </section>
 
           <section class="card-section">
@@ -688,7 +700,21 @@
 
           <!-- Voice & Full-Duplex Speech -->
           <section class="card-section">
-            <h4>Voice &amp; Speech</h4>
+            <div class="section-row">
+              <h4>Voice &amp; Speech</h4>
+              <button id="btn-test-voice" class="text-btn" title="Audition the active voice preset">🔊 Test Voice</button>
+            </div>
+            <span class="sub-label">Voice Presets (Neural Blend + Studio Mic EQ)</span>
+            <div class="chip-grid" id="voice-preset-chips" style="margin:6px 0 10px">
+              <button class="chip" data-voice-preset="ceo_podcast">🎙️ CEO (Podcast)</button>
+              <button class="chip" data-voice-preset="analyst_studio">📊 Equity Analyst</button>
+              <button class="chip" data-voice-preset="exec_baritone">🕶️ Deep Baritone</button>
+              <button class="chip" data-voice-preset="tech_founder">🚀 Tech Founder</button>
+              <button class="chip" data-voice-preset="studio_anchor">🎙️ Studio Anchor</button>
+              <button class="chip" data-voice-preset="warm_alto">☕ Warm Alto</button>
+              <button class="chip" data-voice-preset="sharp_sarcastic">😏 Expressive Wit</button>
+              <button class="chip" data-voice-preset="soft_calm">🌙 Soft &amp; Gentle</button>
+            </div>
             <label class="field">
               <span>TTS Voice</span>
               <select id="select-voice"></select>
@@ -754,6 +780,7 @@
             <button class="pill accent" id="pill-face-calibrate" title="Uses the camera to match the avatar's face shape, skin, hair and eye colour to you. Runs locally in the browser.">🧬 Calibrate to my face</button>
             <button class="pill accent mumble-pill" data-demo="mumble" id="pill-mumble-mode" title="Endless Finnish disgruntled-wife mumbling (improvises with Strata when online)">😤 Mumble Mode (FI)</button>
             <button class="pill accent" data-demo="inderes_podcast" id="pill-inderes-podcast" title="Narsistinen toimitusjohtaja puolustaa 6 vuotta supistunutta tappiollista teknologiayhtiötä Inderes-podcastissa!">🎙️ Inderes Podcast (FI)</button>
+            <button class="pill accent" data-demo="market_review" id="pill-market-review" title="Recite a 10-chapter Inderes-style market review of Koodimylly Plc, a made-up company (EN &amp; FI)">📊 Koodimylly Market Review</button>
             <button class="pill accent" data-demo="talk">🗣️ Talk Demo</button>
             <button class="pill accent" data-demo="reel">🎬 Expression Reel</button>
           </div>
@@ -815,6 +842,6 @@
     </aside>
   </div>
 
-  <script type="module" src="./app.js?v=cues54"></script>
+  <script type="module" src="./app.js?v=cues62"></script>
 </body>
 </html>

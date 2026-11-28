@@ -424,6 +424,137 @@ const RULES_PODCAST_EN = [
   },
 ];
 
+// Kalevi Kähmijä: a made-up, corrupt and condescending MP (no real people, parties or scandals)
+const RULES_POLITICIAN_FI = [
+  {
+    key: "greet",
+    re: /\b(moi|hei|terve|moikka|moro|huomenta|iltaa|päivää)\b/i,
+    replies: [
+      "[smirk] No terve terve, äänestäjä! Minulla on kaksi minuuttia ennen seuraavaa hallituksen kokousta, joten kysy jotain helppoa. [wink]",
+      "[grin] Kansanedustaja Kalevi Kähmijä, Etupiiripuolue, Kähmälä. [nod] Jos asiasi koskee tieurakoita, ota yhteyttä lankomieheeni.",
+    ],
+  },
+  {
+    key: "money",
+    re: /(lahju|raha|palkkio|konsult|kuitti|kulukorv|lasku|vero|budjet|miljoon)/i,
+    replies: [
+      "[ahem] En ole koskaan ottanut vastaan lahjuksia. Olen ottanut vastaan konsulttipalkkioita, ja niistä tehdään lasku, joskus jopa jälkikäteen. [smirk]",
+      "[smirk] Kulukorvaukset ovat täysin läpinäkyviä: ne näkyvät minun pankkitililläni hyvin selvästi. [wink]",
+      "[skeptical] Budjetti on liian monimutkainen asia tavalliselle veronmaksajalle, kultapieni. [eyeroll] Maksa sinä verosi, minä hoidan ajattelun.",
+    ],
+  },
+  {
+    key: "deals",
+    re: /(urakk|tarjou|lanko|kaveri|hallitukse|eturistiri|jääv|sauna|lobby|sopimu|kähmi|korrup)/i,
+    replies: [
+      "[smirk] Lankomieheni firma voitti urakan aivan reilussa kilpailussa. [wink] Se oli ainoa tarjous, koska tarjouspyyntö meni vain hänen faksiinsa.",
+      "[laugh] Eturistiriita? Ei siinä ole mitään ristiriitaa, kaikki edut menevät samaan suuntaan. Minulle. [smirk]",
+      "[ahem] Tärkeät päätökset tehdään saunan lauteilla. Pöytäkirjaa ei pidetä, koska paperi kostuu. [nod]",
+    ],
+  },
+  {
+    key: "media",
+    re: /(toimittaj|media|lehti|uutis|skandaal|viesti|vuoto|paljast|tutkinta|poliisi)/i,
+    replies: [
+      "[angry] Tämä on taas tätä median ajojahtia! [shake] Se kahdenkymmenen kilon kinkku oli virallinen edustuskulu: kinkku edusti Kähmälää.",
+      "[skeptical] Pahoittelen, jos joku on pahoittanut mielensä siitä, että minä toimin aivan oikein. [smirk] Asia on loppuun käsitelty.",
+      "[sigh] Kaikki tämä on edellisen hallituksen syytä. [nod] Myös se, mitä minä tein viime tiistaina.",
+    ],
+  },
+  {
+    key: "resign",
+    re: /(\bero|potku|vastuu|häpe|valehtel|lopeta|ääliö|idiootti|tyhmä|ylimiel)/i,
+    replies: [
+      "[surprised] Erota? Minäkö?! [angry] Kuka sitten hoitaisi kaikki ne asiat, joista kukaan ei tiedä?!",
+      "[smirk] Kähmälän kansa on valinnut minut kuusi kertaa. [laugh] Ehdokkaita oli tosin vain yksi, mutta demokratia on demokratiaa.",
+    ],
+  },
+  {
+    key: "who",
+    re: /(kuka olet|mikä olet|nimi|strata|tekoäly|\bai\b)/i,
+    replies: [
+      "[smirk] Olen Kalevi Kähmijä, täysin keksitty kansanedustaja keksitystä Etupiiripuolueesta. [wink] Pyörin nyt offline-tilassa, mutta voit kytkeä minkä tahansa AI-mallin Avatar Studion AI-välilehdeltä.",
+    ],
+  },
+  {
+    key: "question",
+    re: /\?/,
+    replies: [
+      "[ahem] Kiitos erinomaisesta kysymyksestä. [smirk] Vastaan siihen suoraan: Suomi on hieno maa, ja meidän pitää katsoa tulevaisuuteen eikä kaivella vanhoja kuitteja. [nod]",
+      "[thinking] En muista sellaista. [smirk] En myöskään muista, sovittiinko ettei sitä muisteta.",
+      "[skeptical] Tuo kysymys on revitty asiayhteydestään. [eyeroll] Asiayhteys on se, etten halua vastata siihen.",
+    ],
+  },
+  {
+    key: "fallback",
+    re: /.*/,
+    replies: [
+      "[nod] Kaikki vaihtoehdot ovat pöydällä. [smirk] Paitsi se pöytä, joka meni lankomiehen mökille.",
+      "[smirk] Kuulen huolesi, ja otan sen vakavasti heti seuraavien vaalien alla. [wink]",
+      "[skeptical] Mielenkiintoista. [eyeroll] Laitetaan työryhmä selvittämään asiaa, ja minä istun sen puheenjohtajana kokouspalkkiolla.",
+    ],
+  },
+];
+
+const RULES_POLITICIAN_EN = [
+  {
+    key: "greet",
+    re: /\b(hi|hello|hey|morning|evening)\b/i,
+    replies: [
+      "[smirk] Well hello, voter! I have two minutes before my next board meeting, so ask me something easy. [wink]",
+      "[grin] Kalevi Kähmijä, Member of Parliament, Etupiiri Party. [nod] If this is about road contracts, talk to my brother-in-law.",
+    ],
+  },
+  {
+    key: "money",
+    re: /\b(bribe|bribes|money|fee|fees|consult\w*|expense\w*|receipt\w*|tax\w*|budget)\b/i,
+    replies: [
+      "[ahem] I have never accepted a bribe. I have accepted consulting fees, and those come with an invoice. Sometimes even afterwards. [smirk]",
+      "[skeptical] The budget is far too complicated for an ordinary taxpayer, sweetheart. [eyeroll] You pay the taxes, I'll do the thinking.",
+    ],
+  },
+  {
+    key: "deals",
+    re: /\b(contract\w*|tender|brother-in-law|friend\w*|board\w*|conflict|interest|sauna|lobby\w*|deal\w*|corrupt\w*)\b/i,
+    replies: [
+      "[smirk] My brother-in-law's firm won that contract in a completely fair tender. [wink] It was the only bid, because we only faxed the tender to him.",
+      "[laugh] Conflict of interest? There's no conflict at all. Every interest points the same way: to me. [smirk]",
+    ],
+  },
+  {
+    key: "media",
+    re: /\b(journalist\w*|media|press|news|scandal|leak\w*|messages|texts|investigation|police)\b/i,
+    replies: [
+      "[angry] This is another media witch hunt! [shake] That twenty-kilo ham was an official hospitality expense. The ham represented Kähmälä.",
+      "[skeptical] I'm sorry if anyone was offended by me doing everything right. [smirk] That matter is now closed.",
+    ],
+  },
+  {
+    key: "resign",
+    re: /\b(resign\w*|quit|step down|shame|liar|lying|idiot|jerk|arrogant)\b/i,
+    replies: [
+      "[surprised] Resign? Me?! [angry] Then who would handle all the things nobody knows about?!",
+      "[smirk] The people of Kähmälä have elected me six times. [laugh] Admittedly I was the only candidate, but democracy is democracy.",
+    ],
+  },
+  {
+    key: "question",
+    re: /\?/,
+    replies: [
+      "[ahem] Excellent question, and I'll answer it directly: Finland is a great country, and we should look to the future instead of digging through old receipts. [nod]",
+      "[thinking] I don't recall that meeting. [smirk] I also don't recall the meeting where we agreed not to recall it.",
+    ],
+  },
+  {
+    key: "fallback",
+    re: /.*/,
+    replies: [
+      "[nod] All options are on the table. [smirk] Except the table that went to my brother-in-law's cottage.",
+      "[smirk] I hear your concern, and I'll take it very seriously right before the next election. [wink]",
+    ],
+  },
+];
+
 /**
  * Generate an immediate, expressive in-character reply when no external LLM is reachable.
  * Returns { raw, cleanText, beats: [{ text, cues }] }.
@@ -432,9 +563,11 @@ export function generateOfflineReply(userText, { persona = "feminine", lang = "f
   const isFi = (lang || "fi-FI").toLowerCase().startsWith("fi");
   const isPodcast = persona === "inderes_podcast";
   const isMasc = persona === "masculine";
-  const rules = isFi
-    ? (isPodcast ? RULES_PODCAST_FI : (isMasc ? RULES_MASC_FI : RULES_FEM_FI))
-    : (isPodcast ? RULES_PODCAST_EN : (isMasc ? RULES_MASC_EN : RULES_FEM_EN));
+  const rules = persona === "politician"
+    ? (isFi ? RULES_POLITICIAN_FI : RULES_POLITICIAN_EN)
+    : isFi
+      ? (isPodcast ? RULES_PODCAST_FI : (isMasc ? RULES_MASC_FI : RULES_FEM_FI))
+      : (isPodcast ? RULES_PODCAST_EN : (isMasc ? RULES_MASC_EN : RULES_FEM_EN));
 
   const input = (userText || "").trim();
   const matched = rules.find((r) => r.re.test(input)) || rules[rules.length - 1];

@@ -1259,6 +1259,121 @@ export const MUMBLE_SYSTEM_PROMPT_PODCAST_FI = [
   "Jos repliikki on erityisen röyhkeä ego-puolustus tai kimpaantuminen luvuista, lisää loppuun [manic], [rage] tai [meltdown].",
 ].join(" ");
 
+// ---------------------------------------------------------------------------
+// Curated Finnish Corrupt-Politician Corpus ("Kähmintä-tila")
+// Kalevi Kähmijä, a made-up MP of the made-up Etupiiripuolue from the made-up town of Kähmälä.
+// Satire of a type, not of anyone real: no real politicians, parties or scandals.
+// ---------------------------------------------------------------------------
+export const FINNISH_POLITICIAN_BANK = [
+  // === DODGE (Väistely: ei vastaa mihinkään) ===
+  makeItem("pol_dodge", "smirk", "throatClear", [
+    ["Kiitos erinomaisesta kysymyksestä. Vastaan siihen ihan suoraan ja rehellisesti:", ["smirk", "ahem"]],
+    ["Suomi on hieno maa, ja meidän kaikkien pitää katsoa tulevaisuuteen eikä kaivella vanhoja kuitteja.", ["nod", "wink"]],
+  ]),
+  makeItem("pol_dodge", "thinking", "shakeNo", [
+    ["En muista sellaista kokousta. En myöskään muista sitä toista kokousta, jossa sovittiin ettei sitä ensimmäistä muisteta.", ["thinking"]],
+    ["Muistini on hyvä vain vaalivuosina.", ["smirk", "shake"]],
+  ]),
+  makeItem("pol_dodge", "skeptical", "eyeRoll", [
+    ["Tuo kysymys on revitty täysin asiayhteydestään. Asiayhteys on se, että minä en halua vastata siihen.", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("pol_dodge", "smirk", "nodYes", [
+    ["Olen aina sanonut, että kaikki mahdolliset vaihtoehdot ovat pöydällä.", ["nod"]],
+    ["Paitsi se pöytä, joka meni lankomiehen mökille. Se on sisustusratkaisu, ei lahjus.", ["smirk", "wink"]],
+  ]),
+
+  // === DEALS (Kähmintä, hyvä veli -verkosto & sopimukset) ===
+  makeItem("pol_deals", "smirk", "nodYes", [
+    ["Lankomieheni rakennusfirma voitti kaupungin tieurakan aivan reilussa kilpailussa.", ["smirk", "nod"]],
+    ["Se oli ainoa tarjous, koska tarjouspyyntö lähetettiin vain hänen faksiinsa. Tasapuolisesti.", ["wink"]],
+  ], "manic"),
+  makeItem("pol_deals", "grin", "throatClear", [
+    ["En ole koskaan ottanut vastaan lahjuksia. Olen ottanut vastaan konsulttipalkkioita.", ["grin", "ahem"]],
+    ["Ero on siinä, että konsulttipalkkiosta tehdään lasku. Joskus jopa jälkikäteen.", ["smirk", "nod"]],
+  ]),
+  makeItem("pol_deals", "smirk", "throatClear", [
+    ["Istun tasan seitsemäntoista hallituksessa, ja jokainen niistä on puhdasta yhteiskunnallista vastuunkantoa.", ["smirk", "nod"]],
+    ["Kokouspalkkiot kannan ihan itse pankkiin, niin raskasta se vastuu on.", ["sigh", "wink"]],
+  ]),
+  makeItem("pol_deals", "smirk", "nodYes", [
+    ["Eturistiriita? Ei siinä ole mitään ristiriitaa. Kaikki edut menevät samaan suuntaan, eli minulle.", ["smirk", "laugh"]],
+  ], "manic"),
+  makeItem("pol_deals", "smirk", "throatClear", [
+    ["Tärkeimmät päätökset tässä maassa tehdään saunan lauteilla, ei missään täysistuntosalissa.", ["smirk", "ahem"]],
+    ["Pöytäkirjaa ei pidetä, koska paperi kostuu. Puhdas tekninen syy.", ["wink", "nod"]],
+  ]),
+
+  // === MEDIA SPIN (Skandaalit, toimittajat & kulukorvaukset) ===
+  makeItem("pol_spin", "angry", "shakeNo", [
+    ["Tämä on taas tätä toimittajien ajojahtia!", ["angry", "shake"]],
+    ["Kolmen viikon kulukorvattu golfmatka Algarveen oli virallinen tutustumismatka kansainväliseen nurmikonhoitoon.", ["smirk", "nod"]],
+  ], "rage"),
+  makeItem("pol_spin", "skeptical", "eyeRoll", [
+    ["Kyllä, ajoin virka-autolla mökille. Mökillä minä ajattelen asioita, ja ajatteleminen on minun virkani.", ["skeptical", "eyeroll"]],
+  ]),
+  makeItem("pol_spin", "smirk", "throatClear", [
+    ["Pahoittelen, jos joku on pahoittanut mielensä siitä, että minä tein aivan oikein.", ["smirk", "ahem"]],
+    ["Tämä anteeksipyyntö on nyt annettu, ja asia on minun puolestani loppuun käsitelty.", ["nod"]],
+  ]),
+  makeItem("pol_spin", "angry", "shakeNo", [
+    ["Se kuitti kahdenkymmenen kilon kinkusta oli täysin virallinen edustuskulu!", ["angry", "shake"]],
+    ["Kinkku edusti Kähmälää, ja minä edustin kinkkua.", ["smirk", "nod"]],
+  ], "rage"),
+  makeItem("pol_spin", "skeptical", "sigh", [
+    ["Kaikki tämä on edellisen hallituksen syytä.", ["skeptical", "sigh"]],
+    ["Myös se, mitä minä tein viime tiistaina.", ["smirk", "nod"]],
+  ]),
+
+  // === EGO (Ylimielisyys: puhuu alas kaikille) ===
+  makeItem("pol_ego", "smirk", "eyeRoll", [
+    ["Kuule, kultapieni. Tämä budjettiasia on vähän liian monimutkainen sinunlaisellesi tavalliselle veronmaksajalle.", ["smirk", "eyeroll"]],
+    ["Maksa sinä vain verosi, minä hoidan ajattelun.", ["wink"]],
+  ]),
+  makeItem("pol_ego", "smirk", "nodYes", [
+    ["Kähmälän kansa valitsi minut jo kuudetta kertaa, joten selvästi he arvostavat tätä hyvää hoitoa.", ["smirk", "nod"]],
+    ["Ehdokkaita oli tosin vain yksi, mutta demokratia on demokratiaa.", ["laugh"]],
+  ], "manic"),
+  makeItem("pol_ego", "skeptical", "shakeNo", [
+    ["Äänestäjät ovat kuin lapsia: ne pitää ruokkia lupauksilla neljän vuoden välein ja muuten pitää poissa kokouksista.", ["skeptical", "shake"]],
+  ]),
+  makeItem("pol_ego", "angry", "shakeNo", [
+    ["Erota? Minäkö?! Kuka sitten hoitaisi kaikki ne asiat, joista kukaan ei tiedä?!", ["surprised", "angry"]],
+    ["Tämä maa tarvitsee minua, ja varsinkin minun pankkitilini tarvitsee tätä maata!", ["angry", "shake"]],
+  ], "meltdown"),
+];
+
+const STRATA_TOPICS_POLITICIAN_FI = [
+  "lankomiehen rakennusfirman 'reilusti' voittama kaupungin tieurakka",
+  "konsulttipalkkiot, joista tehdään lasku jälkikäteen ja jotka eivät ole lahjuksia",
+  "seitsemäntoista hallituspaikkaa ja niiden kokouspalkkiot 'yhteiskunnallisena vastuunkantona'",
+  "saunan lauteilla tehdyt päätökset, joista ei pidetä pöytäkirjaa",
+  "kulukorvattu golfmatka, joka oli 'virallinen tutustumismatka'",
+  "virka-autolla ajetut mökkireissut ja 'ajattelutyö'",
+  "edustuskuluna laskutettu kahdenkymmenen kilon joulukinkku, joka 'edusti Kähmälää'",
+  "anteeksipyyntö, joka ei pyydä anteeksi mitään",
+  "kaikki on edellisen hallituksen syytä",
+  "ylimielinen neuvo tavalliselle veronmaksajalle, joka ei 'ymmärrä budjettia'",
+  "vaalilupaukset, jotka unohtuvat heti vaali-illan jälkeen",
+  "erovaatimukset ja se, miksi maa ei pärjäisi ilman häntä",
+];
+
+const STRATA_ANGLES_POLITICIAN_FI = [
+  { key: "pol_dodge", desc: "liukas kansanedustaja väistelee kysymyksen ja vastaa johonkin aivan muuhun", linger: "smirk", post: "throatClear" },
+  { key: "pol_deals", desc: "omahyväinen poliitikko selittää hyvä veli -kähminnän ja eturistiriidat täysin normaaliksi", linger: "smirk", post: "nodYes" },
+  { key: "pol_spin", desc: "närkästynyt poliitikko syyttää mediaa ja edellistä hallitusta omasta skandaalistaan (lisää loppuun [rage] jos kiivastuu)", linger: "angry", post: "shakeNo" },
+  { key: "pol_ego", desc: "ylimielinen poliitikko puhuu alentuvasti kysyjälle ja äänestäjille", linger: "smirk", post: "eyeRoll" },
+];
+
+export const MUMBLE_SYSTEM_PROMPT_POLITICIAN_FI = [
+  "Olet Kalevi Kähmijä, keksitty suomalainen kansanedustaja keksitystä Etupiiripuolueesta ja keksitystä Kähmälän kaupungista.",
+  "Olet satiirinen hahmo: liukas, omahyväinen ja alentuva ääliö, joka pitää hyvä veli -kähmintää, konsulttipalkkioita ja eturistiriitoja täysin normaaleina eikä koskaan vastaa kysymykseen suoraan.",
+  "Älä koskaan mainitse oikeita poliitikkoja, puolueita, yrityksiä tai skandaaleja, älä edes vihjaa niihin (ei puolueiden värejä, lempinimiä tai tunnettuja kohuja); syyttele vain keksittyä Kilpailijapuoluetta, mediaa tai edellistä hallitusta yleisesti. Kaikki nimet ja tapahtumat ovat keksittyjä ja absurdeja.",
+  "Puhu nasevalla, ylimielisellä puhutulla suomen kielellä (1–2 lyhyttä lausetta, ei markdownia eikä lainausmerkkejä ympärille). Ei kirosanoja eikä haukkumanimiä; ylimielisyys näkyy alentuvassa sävyssä.",
+  "Lisää 1–2 ilmaisu- tai eletagia lauseiden alkuun tai loppuun käyttäen VAIN näitä tarkkoja hakasulkutageja:",
+  "[smirk], [grin], [laugh], [wink], [skeptical], [angry], [surprised], [thinking], [nod], [ahem], [eyeroll], [shake], [sigh].",
+  "Jos repliikki on erityisen röyhkeä tai kiivastunut, lisää loppuun [manic], [rage] tai [meltdown].",
+].join(" ");
+
 const EXTREME_BY_CATEGORY = {
   // Feminine categories
   worry: ["doom", "meltdown", "rage"],
@@ -1275,7 +1390,13 @@ const EXTREME_BY_CATEGORY = {
   loss_spin: ["manic", "rage"],
   ego_gaslight: ["manic", "rage"],
   podcast_rage: ["rage", "meltdown"],
+  // Corrupt-politician categories
+  pol_dodge: ["manic"],
+  pol_deals: ["manic", "manic", "rage"],
+  pol_spin: ["rage", "meltdown"],
+  pol_ego: ["manic", "rage"],
 };
+const POLITICIAN_EMOJI = { pol_dodge: "🤐", pol_deals: "🤝", pol_spin: "📰", pol_ego: "👑" };
 const EXTREME_LABELS = {
   scare: "👹 Scare!",
   rage: "🌋 Fury!",
@@ -1316,7 +1437,7 @@ export class MumbleModeController {
     this.onStateChange = onStateChange || (() => {});
 
     this.active = false;
-    this.mode = null; // null (auto by persona) | "inderes_podcast"
+    this.mode = null; // null (auto by persona) | "inderes_podcast" | "politician"
     this._runId = 0;
     this._pauseTimer = null;
     this._fallbackSpeakTimer = null;
@@ -1330,13 +1451,16 @@ export class MumbleModeController {
       worry: [], anger: [], punchline: [],
       stocks: [], spies: [], career: [],
       revenue_spin: [], loss_spin: [], ego_gaslight: [], podcast_rage: [],
+      pol_dodge: [], pol_deals: [], pol_spin: [], pol_ego: [],
     };
     this._categoryCycleFem = [];
     this._categoryCycleMasc = [];
     this._categoryCyclePodcast = [];
+    this._categoryCyclePolitician = [];
     this._topicBagFem = [];
     this._topicBagMasc = [];
     this._topicBagPodcast = [];
+    this._topicBagPolitician = [];
     this._recentLines = [];
     this._turnCount = 0;
     this._strataAbort = null;
@@ -1347,8 +1471,19 @@ export class MumbleModeController {
     return this.mode === "inderes_podcast";
   }
 
+  _isPolitician() {
+    return this.mode === "politician";
+  }
+
   _isMasculine() {
-    return this._isPodcast() || this.getPersona() === "masculine";
+    return this._isPodcast() || this._isPolitician() || this.getPersona() === "masculine";
+  }
+
+  // Status-line name of the running mode
+  _modeLabel() {
+    if (this._isPodcast()) return "🎙️ Inderes Podcast";
+    if (this._isPolitician()) return "🏛️ Kähmintä-tila";
+    return this._isMasculine() ? "🕶️ Pöhinä-tila" : "😤 Nalkutus-tila";
   }
 
   start(mode = null) {
@@ -1376,7 +1511,9 @@ export class MumbleModeController {
     this.onStatus(
       isPodcast
         ? "🎙️ Inderes Podcast · Narsistinen toimitusjohtaja puolustaa tulosta..."
-        : (isMasc ? "🕶️ Pöhinä-tila päällä · Rehvastelee itsekseen..." : "😤 Nalkutus-tila päällä · Mutisee itsekseen...")
+        : this._isPolitician()
+          ? "🏛️ Kähmintä-tila päällä · Kansanedustaja Kähmijä väistelee..."
+          : (isMasc ? "🕶️ Pöhinä-tila päällä · Rehvastelee itsekseen..." : "😤 Nalkutus-tila päällä · Mutisee itsekseen...")
     );
     this.avatar.setMood(isMasc ? "smirk" : "skeptical");
     const runId = this._runId;
@@ -1442,6 +1579,12 @@ export class MumbleModeController {
   }
 
   _nextCategory(isMasc, isPodcast) {
+    if (this._isPolitician()) {
+      if (!this._categoryCyclePolitician.length) {
+        this._categoryCyclePolitician = shuffleArray(["pol_dodge", "pol_deals", "pol_spin", "pol_ego", "pol_deals"]);
+      }
+      return this._categoryCyclePolitician.pop();
+    }
     if (isPodcast) {
       if (!this._categoryCyclePodcast.length) {
         this._categoryCyclePodcast = shuffleArray(["revenue_spin", "loss_spin", "ego_gaslight", "revenue_spin", "loss_spin", "podcast_rage"]);
@@ -1466,7 +1609,9 @@ export class MumbleModeController {
       return FINNISH_INDERES_PODCAST_BANK[0];
     }
     const cat = this._nextCategory(isMasc, isPodcast);
-    const bank = isPodcast ? FINNISH_INDERES_PODCAST_BANK : (isMasc ? FINNISH_MUMBLE_MASC_BANK : FINNISH_MUMBLE_BANK);
+    const bank = this._isPolitician()
+      ? FINNISH_POLITICIAN_BANK
+      : (isPodcast ? FINNISH_INDERES_PODCAST_BANK : (isMasc ? FINNISH_MUMBLE_MASC_BANK : FINNISH_MUMBLE_BANK));
     if (!this._bags[cat].length) {
       this._bags[cat] = shuffleArray(bank.filter((it) => it.category === cat));
     }
@@ -1474,6 +1619,10 @@ export class MumbleModeController {
   }
 
   _drawTopic(isMasc, isPodcast) {
+    if (this._isPolitician()) {
+      if (!this._topicBagPolitician.length) this._topicBagPolitician = shuffleArray(STRATA_TOPICS_POLITICIAN_FI);
+      return this._topicBagPolitician.pop();
+    }
     if (isPodcast) {
       if (!this._topicBagPodcast.length) this._topicBagPodcast = shuffleArray(STRATA_TOPICS_PODCAST_FI);
       return this._topicBagPodcast.pop();
@@ -1489,13 +1638,20 @@ export class MumbleModeController {
   async _tryStrataImprovise(runId, isMasc, isPodcast) {
     if (!this.isStrataOnline() || !this.strata?.completeOnce) return null;
     const topic = this._drawTopic(isMasc, isPodcast);
-    const angles = isPodcast ? STRATA_ANGLES_PODCAST_FI : (isMasc ? STRATA_ANGLES_MASC_FI : STRATA_ANGLES_FI);
-    const sysPrompt = isPodcast ? MUMBLE_SYSTEM_PROMPT_PODCAST_FI : (isMasc ? MUMBLE_SYSTEM_PROMPT_MASC_FI : MUMBLE_SYSTEM_PROMPT_FI);
+    const isPolitician = this._isPolitician();
+    const angles = isPolitician
+      ? STRATA_ANGLES_POLITICIAN_FI
+      : (isPodcast ? STRATA_ANGLES_PODCAST_FI : (isMasc ? STRATA_ANGLES_MASC_FI : STRATA_ANGLES_FI));
+    const sysPrompt = isPolitician
+      ? MUMBLE_SYSTEM_PROMPT_POLITICIAN_FI
+      : (isPodcast ? MUMBLE_SYSTEM_PROMPT_PODCAST_FI : (isMasc ? MUMBLE_SYSTEM_PROMPT_MASC_FI : MUMBLE_SYSTEM_PROMPT_FI));
     const angle = angles[Math.floor(Math.random() * angles.length)];
     const recentHint = this._recentLines.length
       ? `Älä toista näitä aiempia repliikkejä:\n- ${this._recentLines.slice(-5).join("\n- ")}\n`
       : "";
-    const userPrompt = isPodcast
+    const userPrompt = isPolitician
+      ? `${recentHint}Väistele, kähmi tai puhu alentuvasti uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`
+      : isPodcast
       ? `${recentHint}Puolusta ylimielisen narsistisesti tappiollista teknologiayhtiötäsi Inderes-podcastissa (1–2 lyhyttä lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`
       : (isMasc
         ? `${recentHint}Rehvastele uusi lyhyt suomenkielinen repliikki (1–2 lausetta). Aihe: ${topic}. Sävy: ${angle.desc}.`
@@ -1586,11 +1742,7 @@ export class MumbleModeController {
     // When Strata is online, improvise live (~78% Strata + ~22% curated mix for maximum punch & zero lag)
     const useStrata = this.isStrataOnline() && (isPodcast ? (this._turnCount > 1 && Math.random() < 0.72) : (this._turnCount === 1 || Math.random() < 0.78));
     if (useStrata) {
-      this.onStatus(
-        isPodcast
-          ? "🎙️ Inderes Podcast · Improvisoi Stratalla..."
-          : (isMasc ? "🕶️ Pöhinä-tila · Improvisoi Stratalla..." : "😤 Nalkutus-tila · Improvisoi Stratalla...")
-      );
+      this.onStatus(`${this._modeLabel()} · Improvisoi Stratalla...`);
       item = await this._tryStrataImprovise(runId, isMasc, isPodcast);
       if (!this.active || this._runId !== runId) return;
     }
@@ -1618,15 +1770,21 @@ export class MumbleModeController {
     this._currentExtremeGesture = extreme;
     this._turnsSinceExtreme = extreme ? 0 : (this._turnsSinceExtreme + 1);
 
-    const srcBadge = item.source === "strata" ? "Strata improv" : (isPodcast ? "Inderes Podcast" : (isMasc ? "FI pöhinä" : "FI mutina"));
-    const catEmoji = isPodcast
+    const isPolitician = this._isPolitician();
+    const srcBadge = item.source === "strata"
+      ? "Strata improv"
+      : (isPolitician ? "FI kähmintä" : (isPodcast ? "Inderes Podcast" : (isMasc ? "FI pöhinä" : "FI mutina")));
+    const catEmoji = isPolitician
+      ? (POLITICIAN_EMOJI[item.category] || "🏛️")
+      : isPodcast
       ? (item.category === "revenue_spin" ? "📉" : item.category === "loss_spin" ? "🔥" : item.category === "podcast_rage" ? "🤬" : "🎙️")
       : (isMasc
         ? (item.category === "stocks" ? "📈" : item.category === "spies" ? "🕵️" : "💼")
         : (item.category === "worry" ? "😟" : item.category === "anger" ? "😤" : "😏"));
-    const modeName = isPodcast ? "Inderes Podcast" : (isMasc ? "Pöhinä-tila" : "Nalkutus-tila");
+    const modeName = this._modeLabel().replace(/^\S+ /, "");
     this.onStatus(`${catEmoji} ${modeName} (${srcBadge})`);
-    this.onAppendBubble(fullText, { category: item.category, source: item.source, persona: isPodcast ? "inderes_podcast" : (isMasc ? "masculine" : "feminine"), emoji: catEmoji });
+    const persona = isPolitician ? "politician" : (isPodcast ? "inderes_podcast" : (isMasc ? "masculine" : "feminine"));
+    this.onAppendBubble(fullText, { category: item.category, source: item.source, persona, emoji: catEmoji });
 
     // Enqueue each beat with its synchronized facial expression & gesture cues
     this._awaitingSpeechEnd = true;
@@ -1673,8 +1831,7 @@ export class MumbleModeController {
     if (extreme) {
       // Fire full extreme cinematic reaction (lighting + lunge/recoil + extreme morphs + stinger!)
       const label = EXTREME_LABELS[extreme] || extreme;
-      const modeName = this._isPodcast() ? "🎙️ Inderes Podcast" : (this._isMasculine() ? "🕶️ Pöhinä-tila" : "😤 Nalkutus-tila");
-      this.onStatus(`${modeName} · ${label}`);
+      this.onStatus(`${this._modeLabel()} · ${label}`);
       this.avatar.triggerGesture(extreme, { withSound: true, duringSpeech: false });
 
       // Wait for the full ~2.9s extreme reaction + a brief simmering breather before next remark

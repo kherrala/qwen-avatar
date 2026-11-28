@@ -1,12 +1,14 @@
-import { AvatarController, APPEARANCE_MORPHS, FINANCE_BRANDS } from "./avatar_controller.js?v=photo40";
+import { AvatarController, APPEARANCE_MORPHS, FINANCE_BRANDS } from "./avatar_controller.js?v=photo42";
 import { renderBrandMarkCanvas } from "./finance_branding.js?v=3";
-import { SpeechEngine } from "./speech_engine.js?v=cues4";
-import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural2";
+import { SpeechEngine } from "./speech_engine.js?v=cues6";
+import { SupertonicTTS, SUPERTONIC_VOICES } from "./supertonic_tts.js?v=neural4";
+import { VOICE_PRESETS, getVoicePreset } from "./voice_presets.js?v=2";
 import { StrataClient, LLM_EXPRESSION_PROMPT_GUIDE, AI_PROVIDER_PRESETS } from "./strata_client.js?v=cues4";
 import { VisionFaceTracker } from "./vision_tracker.js?v=vision5";
 import { FaceCalibrator, fitAppearance, loadCalibrationModel } from "./face_calibration.js?v=1";
-import { MumbleModeController, MUMBLE_SYSTEM_PROMPT_PODCAST_FI } from "./mumble_mode.js?v=7";
-import { generateOfflineReply } from "./offline_responder.js?v=3";
+import { MumbleModeController, MUMBLE_SYSTEM_PROMPT_PODCAST_FI } from "./mumble_mode.js?v=8";
+import { MarketReviewController } from "./market_review.js?v=1";
+import { generateOfflineReply } from "./offline_responder.js?v=4";
 
 const appEl = document.getElementById("app");
 const canvas = document.getElementById("avatar-canvas");
@@ -85,10 +87,44 @@ let isStaticHosting = false;
 let activeReplySync = null;
 let mumbleMode = null;
 
+const activityLabelEl = document.getElementById("activity-label");
+const activityEqEl = document.getElementById("activity-eq");
+const activityEqBars = activityEqEl ? Array.from(activityEqEl.querySelectorAll("i")) : [];
+
+function updateActivityEq(frame) {
+  if (!activityEqEl || !activityEqBars.length) return;
+  if (!frame || !frame.active) {
+    activityEqEl.classList.remove("live-fft");
+    for (const b of activityEqBars) b.style.transform = "";
+    return;
+  }
+  activityEqEl.classList.add("live-fft");
+  const rms = Math.min(1, (frame.rms || 0) * 4.2);
+  const low = Math.min(1, (frame.low || 0) * 2.2);
+  const mid = Math.min(1, (frame.mid || 0) * 2.4);
+  const hi  = Math.min(1, (frame.high || 0) * 3.0);
+  const vals = [
+    Math.max(0.20, Math.min(1.0, 0.22 + low * 0.78)),
+    Math.max(0.20, Math.min(1.0, 0.24 + (low * 0.45 + mid * 0.55) * 0.78)),
+    Math.max(0.22, Math.min(1.0, 0.26 + Math.max(rms, mid) * 0.80)),
+    Math.max(0.20, Math.min(1.0, 0.24 + (mid * 0.55 + hi * 0.45) * 0.78)),
+    Math.max(0.20, Math.min(1.0, 0.20 + hi * 0.76)),
+  ];
+  for (let i = 0; i < activityEqBars.length; i++) {
+    activityEqBars[i].style.transform = `scaleY(${vals[i].toFixed(2)})`;
+  }
+}
+
 function setAppState(state, labelText) {
   appEl.dataset.state = state;
   avatar.setState(state);
   if (labelText) statusLabel.textContent = labelText;
+  if (activityLabelEl) {
+    if (state === "speaking") activityLabelEl.textContent = "Speaking";
+    else if (state === "listening") activityLabelEl.textContent = "Listening";
+    else if (state === "thinking") activityLabelEl.textContent = "Thinking";
+  }
+  if (state !== "speaking") updateActivityEq(null);
   btnInterrupt.classList.toggle("hidden", state !== "speaking" && state !== "thinking");
 }
 
@@ -176,11 +212,13 @@ const speech = new SpeechEngine({
   },
   onAudioFrame: (frame) => {
     avatar.setAudioLipSync(frame);
+    updateActivityEq(frame);
   },
   onSpeakEnd: () => {
     avatar.stopSpeaking();
-    const keptByMumble = Boolean(mumbleMode && mumbleMode.handleSpeechEnd());
-    if (!keptByMumble) {
+    const keptByReview = Boolean(marketReview && marketReview.handleSpeechEnd());
+    const keptByMumble = !keptByReview && Boolean(mumbleMode && mumbleMode.handleSpeechEnd());
+    if (!keptByReview && !keptByMumble) {
       avatar.setMood("neutral");
     }
     // Ensure final clean text is displayed once speech finishes or is interrupted
@@ -190,7 +228,7 @@ const speech = new SpeechEngine({
       activeReplySync = null;
     }
     if (appEl.dataset.state === "speaking") {
-      setAppState("idle", keptByMumble ? statusLabel.textContent : (speech.wantListening ? "Listening..." : "Idle · Ready to chat"));
+      setAppState("idle", (keptByReview || keptByMumble) ? statusLabel.textContent : (speech.wantListening ? "Listening..." : "Idle · Ready to chat"));
     }
   },
   onError: (msg) => {
@@ -228,11 +266,14 @@ if (window.speechSynthesis) {
 // ---------------------------------------------------------------------------
 // Load Avatar GLB Preset
 // ---------------------------------------------------------------------------
+let isLoadingPreset = false;
 async function loadPreset(preset, { restoreSaved = true } = {}) {
-  // Persist the avatar we're leaving so Fem and Masc each remember their own look!
-  if (avatarPersistenceReady && preset !== activePreset) {
+  // Persist the avatar we're leaving BEFORE flipping activePreset, and guard against mid-load saves!
+  if (avatarPersistenceReady && preset !== activePreset && !isLoadingPreset) {
     saveAvatarStateNow();
   }
+  if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = null; }
+  isLoadingPreset = true;
   activePreset = preset;
   speech.gender = preset;
   btnPresetFem.classList.toggle("active", preset === "feminine");
@@ -291,12 +332,21 @@ async function loadPreset(preset, { restoreSaved = true } = {}) {
       speech.voiceURI = best.voiceURI;
     }
     const savedVoice = saved?.voiceByPreset?.[preset];
+    if (savedVoice?.presetId && getVoicePreset(savedVoice.presetId)) {
+      applyVoicePreset(savedVoice.presetId, { speakSample: false, save: false });
+    } else if (preset === "masculine") {
+      applyVoicePreset("ceo_podcast", { speakSample: false, save: false });
+    } else {
+      activeVoicePreset = "";
+      speech.setVoiceProfile(null);
+      syncActiveGroup("[data-voice-preset]", "voicePreset", "");
+    }
     const targetPitch = (savedVoice && Number.isFinite(savedVoice.pitch))
       ? savedVoice.pitch
-      : (preset === "feminine" ? 1.06 : 0.76);
+      : (preset === "feminine" ? 1.06 : speech.pitch);
     const targetRate = (savedVoice && Number.isFinite(savedVoice.rate))
       ? savedVoice.rate
-      : (preset === "feminine" ? 1.02 : 0.92);
+      : (preset === "feminine" ? 1.02 : speech.rate);
     sliderPitch.value = String(targetPitch);
     valPitch.textContent = targetPitch.toFixed(2);
     speech.pitch = targetPitch;
@@ -304,13 +354,14 @@ async function loadPreset(preset, { restoreSaved = true } = {}) {
     valRate.textContent = targetRate.toFixed(2);
     speech.rate = targetRate;
     if (typeof syncMumbleButtonUI === "function") syncMumbleButtonUI();
-    if (avatarPersistenceReady) scheduleSaveAvatarState();
   } catch (err) {
     loadingText.textContent = `Failed to load avatar: ${err.message}`;
     return;
   } finally {
+    isLoadingPreset = false;
     loadingOverlay.classList.add("hidden");
   }
+  if (avatarPersistenceReady) scheduleSaveAvatarState();
 }
 
 // ---------------------------------------------------------------------------
@@ -518,10 +569,10 @@ async function connectStrata({ silent = false } = {}) {
   }
 }
 
-let activeChatPersona = null; // null (auto by preset) | "inderes_podcast"
+let activeChatPersona = null; // null (auto by preset) | "inderes_podcast" | "politician"
 
 function deliverOfflineReply(userText, assistantBubble, replySync) {
-  const effectivePersona = activeChatPersona === "inderes_podcast" ? "inderes_podcast" : activePreset;
+  const effectivePersona = activeChatPersona || activePreset;
   const offline = generateOfflineReply(userText, {
     persona: effectivePersona,
     lang: speech.lang,
@@ -714,6 +765,19 @@ const INDERES_PODCAST_CHAT_PROMPT_FI =
   "Yhtiösi liikevaihto on laskenut tasan 6 vuotta putkeen ja tulos on syvästi alle 0 euroa (tappiollinen), kassa hupenee ja osakekurssi on romahtanut, mutta olet vakuuttunut omasta visionäärisestä neroudestasi. " +
   "Puolusta yhtiötäsi pokkana konsultti- ja pörssijargonilla ('hallittu legacy-liikevaihdon karsiminen', 'etupainotteinen AI-alustainvestointi', 'oikaistu pro forma -synergiakate', 'J-käyrä') ja gaslightaa lempeän ylimielisesti kysyjää. " +
   "Vastaa puhutulla suomen kielellä, lyhyesti ja nasevasti (1–3 lausetta, ei markdownia tai luettelomerkkejä).";
+// Kalevi Kähmijä: a made-up corrupt MP (fictional name, party and town; no real people or scandals)
+const POLITICIAN_CHAT_PROMPTS = {
+  fi: "Olet Kalevi Kähmijä, keksitty suomalainen kansanedustaja keksitystä Etupiiripuolueesta ja keksitystä Kähmälän kaupungista. " +
+    "Olet satiirinen hahmo: liukas, omahyväinen ja alentuva ääliö, joka pitää hyvä veli -kähmintää, konsulttipalkkioita ja eturistiriitoja täysin normaaleina, väistelee jokaisen kysymyksen ja syyttää mediaa ja edellistä hallitusta. " +
+    "Älä mainitse oikeita poliitikkoja, puolueita, yrityksiä tai skandaaleja, älä edes vihjaa niihin (ei puolueiden värejä, lempinimiä tai tunnettuja kohuja); syyttele vain keksittyä Kilpailijapuoluetta, mediaa tai edellistä hallitusta yleisesti. Kaikki nimet ja tapahtumat ovat keksittyjä ja absurdeja. Ei kirosanoja eikä haukkumanimiä. " +
+    "Vastaa puhutulla suomen kielellä, lyhyesti ja nasevasti (1–3 lausetta, ei markdownia tai luettelomerkkejä).",
+  en: "You are Kalevi Kähmijä, a made-up Finnish Member of Parliament from the made-up Etupiiri Party and the made-up town of Kähmälä. " +
+    "You are a satirical character: a slippery, smug, condescending jerk who treats cronyism, consulting fees and conflicts of interest as perfectly normal, dodges every question and blames the media and the previous government. " +
+    "Never mention real politicians, parties, companies or scandals, and never hint at them (no party colours, nicknames or well-known affairs); blame only the made-up Rival Party, the media or the previous government in general. Every name and event is invented and absurd. No swearing or name-calling. " +
+    "Answer in natural spoken English, short and sharp (1 to 3 sentences, no markdown or bullet lists).",
+};
+// Prompts that belong to a persona archetype; leaving the archetype puts the default back unless the user edited it
+const PERSONA_PROMPTS = new Set([INDERES_PODCAST_CHAT_PROMPT_FI, POLITICIAN_CHAT_PROMPTS.fi, POLITICIAN_CHAT_PROMPTS.en]);
 const LEGACY_PROMPTS = new Set([
   "Olet lämmin, ystävällinen ja eläväinen 3D-puheavustaja, joka toimii paikallisesti Stratalla. Vastaa luonnollisella puhutulla suomen kielellä, lyhyesti ja ytimekkäästi (1–3 lausetta, ei markdown-muotoilua tai luettelomerkkejä).",
   "You are a warm, witty, lifelike 3D voice assistant running locally on Strata. Keep replies concise and natural for spoken conversation (1 to 3 sentences, no markdown formatting or bullet lists).",
@@ -729,7 +793,9 @@ function applyLanguage(langCode) {
 
   // Switch system prompt automatically if it's still one of our built-in defaults
   const curPrompt = inputSystemPrompt.value.trim();
-  if (!curPrompt || curPrompt === DEFAULT_PROMPTS.fi || curPrompt === DEFAULT_PROMPTS.en || LEGACY_PROMPTS.has(curPrompt)) {
+  if (curPrompt === POLITICIAN_CHAT_PROMPTS.fi || curPrompt === POLITICIAN_CHAT_PROMPTS.en) {
+    inputSystemPrompt.value = isFi ? POLITICIAN_CHAT_PROMPTS.fi : POLITICIAN_CHAT_PROMPTS.en;
+  } else if (!curPrompt || curPrompt === DEFAULT_PROMPTS.fi || curPrompt === DEFAULT_PROMPTS.en || LEGACY_PROMPTS.has(curPrompt)) {
     inputSystemPrompt.value = isFi ? DEFAULT_PROMPTS.fi : DEFAULT_PROMPTS.en;
   }
   inputText.placeholder = isFi
@@ -841,6 +907,71 @@ if (chkLocalAudioTts) {
 const chkNeuralTts = document.getElementById("chk-neural-tts");
 const selectNeuralVoice = document.getElementById("select-neural-voice");
 const valNeuralStatus = document.getElementById("val-neural-status");
+const btnTestVoice = document.getElementById("btn-test-voice");
+let activeVoicePreset = "";
+
+function applyVoicePreset(presetId, { speakSample = false, save = true } = {}) {
+  const p = getVoicePreset(presetId);
+  if (!p) {
+    activeVoicePreset = "";
+    speech.setVoiceProfile(null);
+    syncActiveGroup("[data-voice-preset]", "voicePreset", "");
+    return;
+  }
+  activeVoicePreset = p.id;
+  speech.gender = p.gender;
+  speech.neuralVoice = p.neuralVoice;
+  speech.rate = p.rate;
+  speech.pitch = p.pitch;
+  speech.setVoiceProfile(p);
+
+  if (sliderRate) { sliderRate.value = String(p.rate); valRate.textContent = p.rate.toFixed(2); }
+  if (sliderPitch) { sliderPitch.value = String(p.pitch); valPitch.textContent = p.pitch.toFixed(2); }
+  if (selectNeuralVoice) {
+    // Ensure custom blended neural voice option is represented cleanly in the select
+    let opt = Array.from(selectNeuralVoice.options).find((o) => o.value === p.neuralVoice);
+    if (!opt) {
+      opt = document.createElement("option");
+      opt.value = p.neuralVoice;
+      opt.textContent = `${p.label} (${p.neuralVoice})`;
+      selectNeuralVoice.appendChild(opt);
+    }
+    selectNeuralVoice.value = p.neuralVoice;
+  }
+  const bestOs = speech.pickBestVoice(p.gender !== "masculine");
+  if (bestOs) {
+    if (selectVoice) selectVoice.value = bestOs.voiceURI;
+    speech.voiceURI = bestOs.voiceURI;
+  }
+  syncActiveGroup("[data-voice-preset]", "voicePreset", p.id);
+  if (save) scheduleSaveAvatarState();
+  if (speakSample) {
+    stopMumbleMode({ silent: true });
+    speech.cancelSpeech();
+    const isFi = (speech.lang || "fi-FI").toLowerCase().startsWith("fi");
+    const sample = isFi ? p.sampleFi : p.sampleEn;
+    speech.enqueueSpeech(sample, { cues: [{ type: "mood", value: "soft_smile" }], cacheAudition: true });
+    showLookToast?.(`🔊 ${p.label}`);
+  }
+}
+
+document.querySelectorAll("[data-voice-preset]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    applyVoicePreset(btn.dataset.voicePreset, { speakSample: true, save: true });
+  });
+});
+if (btnTestVoice) {
+  btnTestVoice.addEventListener("click", () => {
+    const p = getVoicePreset(activeVoicePreset);
+    stopMumbleMode({ silent: true });
+    speech.cancelSpeech();
+    const isFi = (speech.lang || "fi-FI").toLowerCase().startsWith("fi");
+    const line = p
+      ? (isFi ? p.sampleFi : p.sampleEn)
+      : (isFi ? "Terve! Näiltä asetuksilta ääneni kuulostaa juuri nyt." : "Hello! This is how my voice sounds right now.");
+    speech.enqueueSpeech(line, { cues: [{ type: "mood", value: "soft_smile" }], cacheAudition: true });
+  });
+}
 speech.neuralTts = new SupertonicTTS({
   onStatus: (state, detail) => {
     if (!valNeuralStatus) return;
@@ -863,7 +994,16 @@ if (selectNeuralVoice) {
     opt.textContent = `${v.startsWith("F") ? "Feminine" : "Masculine"} ${v.slice(1)}`;
     selectNeuralVoice.appendChild(opt);
   }
-  selectNeuralVoice.addEventListener("change", () => { speech.neuralVoice = selectNeuralVoice.value; });
+  selectNeuralVoice.addEventListener("change", () => {
+    speech.neuralVoice = selectNeuralVoice.value;
+    const cur = getVoicePreset(activeVoicePreset);
+    if (cur && cur.neuralVoice !== selectNeuralVoice.value) {
+      activeVoicePreset = "";
+      speech.setVoiceProfile(null);
+      syncActiveGroup("[data-voice-preset]", "voicePreset", "");
+    }
+    scheduleSaveAvatarState();
+  });
 }
 if (chkNeuralTts) chkNeuralTts.addEventListener("change", applyNeuralTts);
 
@@ -1080,31 +1220,35 @@ const ARCHETYPES = {
       showLowerThird: true,
     },
     skinTone: "light_warm",
-    eyes: { left: "brown", right: "brown", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" },
+    eyes: { left: "espresso", right: "espresso", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" },
     makeup: {
-      lipShade: "natural_nude", lipAmount: 0.0,
-      blushShade: "soft_peach", blushAmount: 0.0,
+      lipShade: "natural_nude", lipAmount: 0.14,
+      blushShade: "soft_peach", blushAmount: 0.14,
       shadowShade: "warm_bronze", shadowAmount: 0.0,
       linerAmount: 0.0, linerColor: 0x161110,
       mascaraShade: "soft_espresso", mascaraAmount: 0.0, lashLength: 0.0,
     },
     details: { freckles: 0.04, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.0 },
     morphs: {
-      morph_masculine: 1.0,
-      morph_face_wide: 0.0,
-      morph_face_long: 0.08,
-      morph_jaw_strong: 0.0,
-      morph_chin_pointed: 0.28,
-      morph_cheekbones_high: 0.52,
-      morph_cheeks_hollow: 0.16,
-      morph_eyes_almond: 0.18,
-      morph_eye_fold: 0.20,
-      morph_eyes_deep_set: 0.16,
-      morph_nose_bridge_high: 0.30,
-      morph_nose_wide: 0.20,
-      morph_nose_long: 0.06,
-      morph_mouth_wide: 0.24,
-      morph_age_mature: 0.30,
+      morph_masculine: 0.86,
+      morph_face_wide: 0.14,
+      morph_face_long: 0.0,
+      morph_jaw_strong: 0.04,
+      morph_chin_pointed: 0.16,
+      morph_cheekbones_high: 0.46,
+      morph_cheeks_full: 0.28,
+      morph_cheeks_hollow: 0.0,
+      morph_eyes_large: 0.18,
+      morph_eyes_almond: 0.28,
+      morph_eye_fold: 0.18,
+      morph_eyes_deep_set: 0.04,
+      morph_nose_bridge_high: 0.14,
+      morph_nose_wide: 0.28,
+      morph_nose_long: 0.0,
+      morph_mouth_wide: 0.42,
+      morph_lips_full: 0.16,
+      morph_brow_prominent: 0.14,
+      morph_age_mature: 0.08,
     },
   }),
   inderes_analyst: (isMasc) => ({
@@ -1127,6 +1271,35 @@ const ARCHETYPES = {
       : { lipShade: "natural_nude", lipAmount: 0.24, blushShade: "soft_peach", blushAmount: 0.22, shadowShade: "warm_bronze", shadowAmount: 0.28, linerAmount: 0.32, linerColor: 0x1d1513, mascaraShade: "soft_espresso", mascaraAmount: 0.45, lashLength: 0.28 },
     details: { freckles: 0.08, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.0 },
     morphs: { morph_cheekbones_high: 0.22 },
+  }),
+  // Kalevi Kähmijä, a made-up corrupt MP: greying slick-back, flushed cheeks, heavy jaw, no brand or glasses
+  politician: () => ({
+    hairStyle: "slick",
+    hairColor: "silver",
+    hairShape: { volume: 0.06, length: 0.0, wave: 0.05 },
+    beardStyle: "none",
+    garment: "overshirt",
+    garmentColor: "navy",
+    eyewear: { style: "none", color: "black", lens: "clear_ar" },
+    branding: { brand: "none" },
+    skinTone: "light_warm",
+    eyes: { left: "blue", right: "blue", heterochromia: false, cyberOptics: 0.0, cyberColor: "cyan" },
+    makeup: {
+      lipShade: "natural_nude", lipAmount: 0.0,
+      blushShade: "terracotta", blushAmount: 0.38,
+      shadowShade: "warm_bronze", shadowAmount: 0.0,
+      linerAmount: 0.0, linerColor: 0x161110,
+      mascaraShade: "soft_espresso", mascaraAmount: 0.0, lashLength: 0.0,
+    },
+    details: { freckles: 0.0, scar: "none", scarIntensity: 0.7, scarFreshness: 0.2, tattoo: "none", tattooColor: "ink_black", tattooOpacity: 0.78, cyberware: "none", cyberMetal: "chrome", cyberNeon: "none", cyberGlow: 0.0 },
+    morphs: {
+      morph_masculine: 1.0,
+      morph_face_wide: 0.45,
+      morph_jaw_strong: 0.40,
+      morph_nose_wide: 0.30,
+      morph_mouth_wide: 0.20,
+      morph_age_mature: 0.60,
+    },
   }),
   corpo_glam: (isMasc) => ({
     hairStyle: isMasc ? "slick" : "long",
@@ -1228,17 +1401,30 @@ document.querySelectorAll("[data-archetype]").forEach((btn) => {
     const fn = ARCHETYPES[key];
     if (!fn) return;
     pushLookHistory();
-    if (key === "inderes_ceo" && activePreset !== "masculine") {
+    if ((key === "inderes_ceo" || key === "politician") && activePreset !== "masculine") {
       await loadPreset("masculine", { restoreSaved: false });
     }
     avatar.applyCharacterDNA(fn(activePreset === "masculine"), { animated: true });
+    const nextPersona = key === "inderes_ceo" ? "inderes_podcast" : key === "politician" ? "politician" : null;
+    if (activeChatPersona !== nextPersona && mumbleMode?.active) stopMumbleMode({ silent: true });
     if (key === "inderes_ceo") {
       activeChatPersona = "inderes_podcast";
       if (inputSystemPrompt) inputSystemPrompt.value = INDERES_PODCAST_CHAT_PROMPT_FI;
+      applyVoicePreset("ceo_podcast", { speakSample: false, save: false });
       avatar.setMood("smileSoft");
+    } else if (key === "politician") {
+      activeChatPersona = "politician";
+      const isFi = (speech.lang || "fi-FI").toLowerCase().startsWith("fi");
+      if (inputSystemPrompt) inputSystemPrompt.value = isFi ? POLITICIAN_CHAT_PROMPTS.fi : POLITICIAN_CHAT_PROMPTS.en;
+      avatar.setMood("smirk");
     } else {
       activeChatPersona = null;
+      if (inputSystemPrompt && PERSONA_PROMPTS.has(inputSystemPrompt.value.trim())) {
+        const isFi = (speech.lang || "fi-FI").toLowerCase().startsWith("fi");
+        inputSystemPrompt.value = isFi ? DEFAULT_PROMPTS.fi : DEFAULT_PROMPTS.en;
+      }
     }
+    syncMumbleButtonUI();
     triggerTransitionVisualFeedback(false);
     syncActiveGroup("[data-archetype]", "archetype", key);
     syncAllStudioUI(true);
@@ -2288,14 +2474,23 @@ function highlightMoodPill(mood) {
 // ---------------------------------------------------------------------------
 const pillMumbleMode = document.getElementById("pill-mumble-mode");
 const pillInderesPodcast = document.getElementById("pill-inderes-podcast");
+const pillMarketReview = document.getElementById("pill-market-review");
+let marketReview = null;
 
 function syncMumbleButtonUI() {
   const active = Boolean(mumbleMode && mumbleMode.active);
   const podcastActive = active && mumbleMode.mode === "inderes_podcast";
   const standardActive = active && !podcastActive;
+  const reviewActive = Boolean(marketReview && marketReview.active);
   const isMasc = activePreset === "masculine";
 
-  if (pillMumbleMode) {
+  const isPolitician = activeChatPersona === "politician";
+  if (pillMumbleMode && isPolitician) {
+    pillMumbleMode.classList.toggle("active", standardActive);
+    pillMumbleMode.classList.toggle("mumble-masc", true);
+    pillMumbleMode.textContent = standardActive ? "⏹ Stop Dodging" : "🏛️ Politician Mode (FI)";
+    pillMumbleMode.title = "Endless Finnish monologue of Kalevi Kähmijä, a made-up corrupt MP (improvises with Strata when online)";
+  } else if (pillMumbleMode) {
     pillMumbleMode.classList.toggle("active", standardActive);
     pillMumbleMode.classList.toggle("mumble-masc", isMasc);
     if (standardActive) {
@@ -2310,6 +2505,10 @@ function syncMumbleButtonUI() {
   if (pillInderesPodcast) {
     pillInderesPodcast.classList.toggle("active", podcastActive);
     pillInderesPodcast.textContent = podcastActive ? "⏹ Lopeta Podcast" : "🎙️ Inderes Podcast (FI)";
+  }
+  if (pillMarketReview) {
+    pillMarketReview.classList.toggle("active", reviewActive);
+    pillMarketReview.textContent = reviewActive ? "⏹ Stop Market Review" : "📊 Koodimylly Market Review";
   }
 }
 
@@ -2331,7 +2530,7 @@ mumbleMode = new MumbleModeController({
     strataDot.className = "status-dot offline";
   },
   onAppendBubble: (text, meta) => {
-    const isMasc = meta?.persona === "masculine" || meta?.persona === "inderes_podcast";
+    const isMasc = meta?.persona === "masculine" || meta?.persona === "inderes_podcast" || meta?.persona === "politician";
     const icon = meta?.emoji || (isMasc ? "🕶️" : "😤");
     const cls = isMasc ? "assistant mumble mumble-masc" : "assistant mumble";
     const bubble = appendMessage(cls, `${icon} “${text}”`);
@@ -2352,18 +2551,48 @@ mumbleMode = new MumbleModeController({
   },
 });
 
+marketReview = new MarketReviewController({
+  avatar,
+  speech,
+  getLang: () => speech.lang || "en-US",
+  onAppendBubble: (text) => {
+    const bubble = appendMessage("assistant mumble mumble-masc", text);
+    while (chatMessages.children.length > 60) {
+      chatMessages.removeChild(chatMessages.firstElementChild);
+    }
+    return bubble;
+  },
+  onStatus: (msg) => {
+    statusLabel.textContent = msg;
+  },
+  onChapterChange: ({ title, tickerTag }) => {
+    const subEl = document.getElementById("finance-hud-sub");
+    const tickEl = document.getElementById("finance-hud-ticker");
+    if (subEl) subEl.textContent = `Koodimylly Plc · ${title}`;
+    if (tickEl && tickerTag) tickEl.textContent = tickerTag;
+  },
+  onStateChange: () => {
+    syncMumbleButtonUI();
+  },
+});
+
 function stopMumbleMode({ silent = false } = {}) {
   if (mumbleMode && mumbleMode.active) {
     mumbleMode.stop({ silent });
+  }
+  if (marketReview && marketReview.active) {
+    marketReview.stop({ silent });
   }
 }
 
 function toggleMumbleMode() {
   const isMasc = activePreset === "masculine";
+  const isPolitician = activeChatPersona === "politician";
   if (mumbleMode.active && mumbleMode.mode !== "inderes_podcast") {
+    const wasPolitician = mumbleMode.mode === "politician";
     mumbleMode.stop();
     speech.cancelSpeech();
-    showLookToast?.(isMasc ? "😌 Pöhinä-tila pysäytetty" : "😌 Nalkutus-tila pysäytetty");
+    showLookToast?.(wasPolitician ? "😌 Kähmintä-tila pysäytetty" : (isMasc ? "😌 Pöhinä-tila pysäytetty" : "😌 Nalkutus-tila pysäytetty"));
     return;
   }
   stopReel();
@@ -2371,9 +2600,11 @@ function toggleMumbleMode() {
   strata.abort();
   speech.cancelSpeech();
   highlightMoodPill("");
-  mumbleMode.start(null);
+  mumbleMode.start(isPolitician ? "politician" : null);
   showLookToast?.(
-    isMasc
+    isPolitician
+      ? (strataOnline ? "🏛️ Kähmintä-tila päällä (Strata-impro + FI)" : "🏛️ Kähmintä-tila päällä (loputon FI-väistely)")
+      : isMasc
       ? (strataOnline ? "🕶️ Pöhinä-tila päällä (Strata-impro + FI)" : "🕶️ Pöhinä-tila päällä (loputon FI-rehvastelu)")
       : (strataOnline ? "😤 Nalkutus-tila päällä (Strata-impro + FI)" : "😤 Nalkutus-tila päällä (loputon FI-mutina)")
   );
@@ -2406,6 +2637,7 @@ async function toggleInderesPodcast() {
   avatar.applyCharacterDNA(ceoDna, { animated: false });
   activeChatPersona = "inderes_podcast";
   if (inputSystemPrompt) inputSystemPrompt.value = INDERES_PODCAST_CHAT_PROMPT_FI;
+  applyVoicePreset("ceo_podcast", { speakSample: false, save: false });
   syncActiveGroup("[data-archetype]", "archetype", "inderes_ceo");
   syncAllStudioUI(false);
 
@@ -2417,6 +2649,41 @@ async function toggleInderesPodcast() {
 
   mumbleMode.start("inderes_podcast");
   showLookToast?.("🎙️ Inderes Podcast LIVE · Narsistinen TJ studiossa!");
+}
+
+function toggleMarketReview() {
+  if (marketReview && marketReview.active) {
+    marketReview.stop();
+    speech.cancelSpeech();
+    showLookToast?.("📊 Market Review stopped");
+    return;
+  }
+  stopMumbleMode({ silent: true });
+  stopReel();
+  if (visionActive) stopFaceMirror();
+  strata.abort();
+  speech.cancelSpeech();
+  highlightMoodPill("");
+
+  // Activate Inderes studio branding (Wall + 3D Chest Logo + Broadcast Lower-Third) for the market review!
+  avatar.setFinanceBranding({
+    brand: "inderes",
+    showGarmentLogo: true,
+    showBackdropLogo: true,
+    showLowerThird: true,
+  });
+  syncAllStudioUI(false);
+  const subEl = document.getElementById("finance-hud-sub");
+  const tickEl = document.getElementById("finance-hud-ticker");
+  if (subEl) subEl.textContent = "Koodimylly Plc · Inderes Market Review";
+  if (tickEl) tickEl.textContent = "KOODI €1.20 · REDUCE · TP €1.05";
+
+  // Use crisp Equity Analyst studio voice if no custom preset was explicitly chosen yet
+  if (!activeVoicePreset) {
+    applyVoicePreset("analyst_studio", { speakSample: false, save: false });
+  }
+  marketReview.start();
+  showLookToast?.("📊 Reciting Inderes Market Review: Koodimylly Plc (10 chapters)");
 }
 
 function startExpressionReel() {
@@ -2491,6 +2758,10 @@ document.querySelectorAll(".pill[data-demo]").forEach((btn) => {
     }
     if (demo === "inderes_podcast") {
       toggleInderesPodcast();
+      return;
+    }
+    if (demo === "market_review") {
+      toggleMarketReview();
       return;
     }
     if (visionActive) stopFaceMirror();
@@ -2869,7 +3140,7 @@ function readSavedAvatarState() {
 }
 
 function saveAvatarStateNow({ pushHistory = false } = {}) {
-  if (!avatarPersistenceReady) return false;
+  if (!avatarPersistenceReady || isLoadingPreset) return false;
   try {
     const prev = readSavedAvatarState() || {};
     const presets = { ...(prev.presets || {}) };
@@ -2878,6 +3149,7 @@ function saveAvatarStateNow({ pushHistory = false } = {}) {
     voiceByPreset[activePreset] = {
       rate: Number(speech.rate) || 1.0,
       pitch: Number(speech.pitch) || 1.0,
+      presetId: activeVoicePreset || "",
     };
     const payload = {
       version: 1,
@@ -2902,7 +3174,7 @@ function saveAvatarStateNow({ pushHistory = false } = {}) {
 }
 
 function scheduleSaveAvatarState(ev) {
-  if (!avatarPersistenceReady) return;
+  if (!avatarPersistenceReady || isLoadingPreset) return;
   const el = ev?.target;
   pendingUrlControl = el?.matches?.('input[type="range"], input[type="color"]') ? el : null;
   if (saveStateTimer) clearTimeout(saveStateTimer);

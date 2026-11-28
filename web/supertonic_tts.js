@@ -15,7 +15,7 @@ export class SupertonicTTS {
     this.onStatus = onStatus || (() => {});
     this.state = "idle"; // idle | loading | ready | error
     this.backend = "";
-    this.steps = 8;
+    this.steps = 5;
     this.worker = null;
     this.nextId = 1;
     this.pending = new Map();
@@ -37,7 +37,7 @@ export class SupertonicTTS {
     this.state = "loading";
     this.onStatus("loading", "Starting…");
     try {
-      this.worker = new Worker(new URL("./supertonic_worker.js?v=wasm2", import.meta.url), { type: "module" });
+      this.worker = new Worker(new URL("./supertonic_worker.js?v=blend2", import.meta.url), { type: "module" });
     } catch (err) {
       this._fail(String(err?.message || err));
       return;

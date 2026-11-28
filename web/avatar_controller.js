@@ -23,9 +23,9 @@ import { FaceMicroExpressions } from "./micro_expressions.js?v=1";
 import { addBeardShells } from "./beard_shells.js";
 import { addScalpStrands } from "./scalp_strands.js";
 import { addMouthDepthShade } from "./mouth_shading.js";
-import { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, EyewearRig } from "./eyewear.js?v=4";
+import { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, EyewearRig } from "./eyewear.js?v=5";
 import { FINANCE_BRANDS, FinanceBrandingRig } from "./finance_branding.js?v=3";
-import { FinanceVestRig, FinanceOvershirtRig } from "./finance_vest.js?v=4";
+import { FinanceVestRig, FinanceOvershirtRig } from "./finance_vest.js?v=6";
 
 export { EYEWEAR_STYLES, EYEWEAR_COLORS, EYEWEAR_LENSES, FINANCE_BRANDS };
 
@@ -182,9 +182,10 @@ export const MAKEUP_PRESETS = {
 };
 
 export const EYE_COLORS = {
-  hazel:      { label: "Hazel",       rgb: 0x8f6b32 },
-  brown:      { label: "Warm Brown",  rgb: 0x6b3e1f },
-  blue:       { label: "Ice Blue",    rgb: 0x3b86c4 },
+  hazel:      { label: "Hazel",        rgb: 0x8f6b32 },
+  brown:      { label: "Warm Brown",   rgb: 0x6b3e1f },
+  espresso:   { label: "Dark Espresso", rgb: 0x3b2212 },
+  blue:       { label: "Ice Blue",     rgb: 0x3b86c4 },
   green:      { label: "Emerald",     rgb: 0x2f8a52 },
   amber:      { label: "Amber Gold",  rgb: 0xc98a22 },
   gray:       { label: "Storm Gray",  rgb: 0x7a8a9c },
@@ -1825,10 +1826,11 @@ export class AvatarController {
               m.transparent = true;
               m.depthWrite = false;
               m.alphaTest = 0.01;
-              m.roughness = 0.78;
+              m.opacity = obj.name.includes("Stubble") ? 0.68 : 1.0;
+              m.roughness = 0.80;
               m.metalness = 0.0;
-              m.envMapIntensity = 0.14;
-              if (m.normalScale) m.normalScale.set(0.32, 0.32);
+              m.envMapIntensity = 0.12;
+              if (m.normalScale) m.normalScale.set(0.28, 0.28);
               obj.renderOrder = 2;
               this.beardMaterials.push(m);
             } else if (obj.name.includes("Hair")) {
@@ -3486,8 +3488,11 @@ export class AvatarController {
     }
     for (const [material, original] of this.garmentMaterials || []) {
       if (this.activeGarment === "overshirt" && turtleMats.has(material)) {
-        // Inner turtleneck under wool overshirt stays classic sleek jet-black!
-        material.color.setHex(0x0d0e12);
+        // Inner turtleneck under wool overshirt stays classic deep matte jet-black!
+        material.color.setHex(0x040507);
+        material.roughness = 0.96;
+        material.envMapIntensity = 0.08;
+        if ("sheen" in material) material.sheen = 0.08;
       } else if (hex === null) {
         material.color.copy(original);
       } else {
